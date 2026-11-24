@@ -5826,6 +5826,8 @@
     function renderSlotEditor() {
         const box = document.getElementById('glucoseSlotEditor');
         if (!box) return;
+        // 编辑器行也按时刻升序显示：新加的行自动落进一天的时间线，而不是挂在表尾
+        slotDraft.sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
         if (!slotDraft.length) {
             box.innerHTML = '<div class="text-muted small mb-2">还没有时间点，点「添加时间点」加一个。</div>';
             return;

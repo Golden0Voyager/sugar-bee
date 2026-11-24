@@ -213,6 +213,8 @@ def validate_slots(payload):
             'predict': bool(item.get('predict', True)),
             'aliases': [],
         })
+    # 按时刻升序保存与展示：新增槽位固定追加在表尾会让卡片顺序错乱，统一按一天的时间线走
+    slots.sort(key=lambda s: s['time'])
     return slots, None
 
 

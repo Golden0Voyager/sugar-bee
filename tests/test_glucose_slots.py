@@ -434,3 +434,38 @@ class TestPredictionUsesSlotTime:
     def test_default_slots_keep_0715(self):
         assert fasting_time(None) == '07:15'
         assert prediction_slots(default_slots())[0] == {'type': '早餐后2小时', 'time': '11:00:00'}
+
+
+class TestSlotOrdering:
+    """槽位按时刻升序保存与显示：新增的槽位自动落进一天的时间线，不挂在表尾
+
+    背景：添加槽位曾固定 push 到末尾，首页卡片按保存顺序渲染，
+    「午餐前 11:30」会排在「睡前 22:00」后面。
+    """
+
+    def test_validate_slots_sorts_by_time(self):
+        payload = [
+            {'type': '睡前', 'name': '睡前', 'time': '22:00'},
+            {'type': '空腹', 'name': '空腹', 'time': '06:30'},
+            {'type': '餐前', 'name': '午餐前', 'time': '11:30'},
+        ]
+        slots, error = validate_slots(payload)
+        assert error is None
+        assert [s['time'] for s in slots] == ['06:30', '11:30', '22:00']
+
+    def test_stored_slots_sorted_on_read(self):
+        raw = json.dumps([
+            {'type': '睡前', 'name': '睡前', 'time': '22:00'},
+            {'type': '空腹', 'name': '空腹', 'time': '06:30'},
+        ], ensure_ascii=False)
+        slots = slots_from_user({'glucose_slots': raw})
+        assert [s['time'] for s in slots] == ['06:30', '22:00']
+
+    def test_already_sorted_payload_unchanged(self):
+        payload = [
+            {'type': '空腹', 'name': '空腹', 'time': '06:30'},
+            {'type': '餐后2小时', 'name': '午后', 'time': '14:00'},
+        ]
+        slots, error = validate_slots(payload)
+        assert error is None
+        assert [s['type'] for s in slots] == ['空腹', '餐后2小时']
