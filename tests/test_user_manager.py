@@ -60,7 +60,8 @@ def um(module_db_path, monkeypatch):
         app_emoji TEXT,
         app_tagline TEXT,
         persona TEXT,
-        garmin_sync_days INTEGER DEFAULT 30
+        garmin_sync_days INTEGER DEFAULT 30,
+        glucose_slots TEXT
     )''')
     c.execute('''CREATE TABLE IF NOT EXISTS user_auth_providers (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

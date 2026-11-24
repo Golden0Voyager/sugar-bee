@@ -15,6 +15,7 @@ import settings
 
 load_dotenv(override=True)
 import branding  # noqa: E402
+import glucose_slots  # noqa: E402
 from core.config import AVATAR_FOLDER, get_db_name  # noqa: E402
 from services import (  # noqa: E402
     build_timeline,
@@ -239,13 +240,13 @@ def index():
         current_user_id = session.get('current_user_id')
 
         # 1. 自动触发分析与预测 (后台运行)
-        def _run_predictions(user_id):
+        def _run_predictions(user_id, user_slots):
             pred_db = None
             failed = False
             try:
                 pred_db = get_raw_conn()
-                predict_morning_fpg(pred_db, user_id)
-                predict_post_exercise_glucose(pred_db, user_id)
+                predict_morning_fpg(pred_db, user_id, slots=user_slots)
+                predict_post_exercise_glucose(pred_db, user_id, slots=user_slots)
             except Exception as e:
                 print(f"[AI] 后台预测出错: {e}")
                 failed = True
@@ -266,6 +267,8 @@ def index():
         # 3. 获取当前用户启用的功能模块（空/None 视为全部启用）
         user = user_manager.get_user(current_user_id)
         enabled_modules = (user.get('enabled_modules') if user else None) or branding.ALL_MODULES
+        # 该用户的血糖测量作息表（没自定义过 = 默认 7 个槽位）
+        user_slots = glucose_slots.slots_from_user(user)
 
         # 血糖预测只服务于血糖模块：没开血糖的用户连后台线程都不启动，
         # 否则 AI 会给他凭空生成一条「空腹血糖」写进时间线。
@@ -289,14 +292,14 @@ def index():
                         _prediction_fail_count.pop(current_user_id, None)
 
         if not already_running:
-            threading.Thread(target=_run_predictions, args=(current_user_id,), daemon=True).start()
+            threading.Thread(target=_run_predictions, args=(current_user_id, user_slots), daemon=True).start()
 
         # 2. 调用汇总服务获取统计数据
         # P1c：初始时间轴 90→30 天。前端已有懒加载（ensureTimelineData 按需
         # fetch /api/timeline 并按日期合并），默认趋势视图是 14 天、日历只显示本月，
         # 30 天足够覆盖首屏；往回翻或切到 60/90/全部时才补拉。
         sorted_dates, records = build_timeline(c, current_user_id, days=30)
-        stats = get_dashboard_stats(db, current_user_id)
+        stats = get_dashboard_stats(db, current_user_id, slots=user_slots)
 
         # 补全 stats 中的时间轴数据（如果需要）
         stats['current_days'] = 30
@@ -322,7 +325,8 @@ def index():
                                medication_plans=get_active_medication_plans(c, current_user_id),
                                avatar_catalog=DEFAULT_AVATARS,
                                user_emoji_map=settings.USER_EMOJI_MAP,
-                               slot_predictions=slot_predictions)
+                               slot_predictions=slot_predictions,
+                               glucose_slots=user_slots)
     except Exception as e:
         traceback.print_exc()
         return f"Error loading index: {e}", 500

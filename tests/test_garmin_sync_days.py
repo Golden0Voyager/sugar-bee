@@ -45,6 +45,7 @@ def _make_um():
             app_tagline TEXT,
             persona TEXT,
             garmin_sync_days INTEGER DEFAULT 30,
+            glucose_slots TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );

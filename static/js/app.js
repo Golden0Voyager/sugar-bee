@@ -700,6 +700,7 @@
     }
 
     function renderOverview(data) {
+        lastOverviewSlots = Object.fromEntries((data.overview || []).map(s => [s.key, s]));
         const isToday = data.date === todayStr;
         document.getElementById('overviewTitle').textContent = isToday ? '今日概览' : '旧日重温';
         document.getElementById('overviewNext').style.display = isToday ? 'none' : 'flex';
@@ -881,16 +882,27 @@
      * 点击时间点槽位，滚动到输入区域并预填类型
      */
     // 长按触发录入，短按提示
-    const slotTypeMap = {
-        'fasting': '空腹', 'post_exercise': '运动后', 'post_breakfast': '早餐后2小时',
-        'post_lunch': '午餐后2小时', 'pre_dinner': '晚饭前', 'post_dinner': '晚餐后2小时', 'bedtime': '睡前'
-    };
+    // 用户作息表（后端按用户档案传入；没自定义 = 默认 7 个）。类型 / 图标 / 时刻都从它读，
+    // 不再各写一份。老缓存页面没有这份数据时回落到默认值。
+    const GLUCOSE_SLOT_FALLBACK = [
+        { key: 'fasting', type: '空腹', name: '空腹', time: '07:15', emoji: '🌅' },
+        { key: 'post_exercise', type: '运动后', name: '运动后', time: '08:45', emoji: '🏃' },
+        { key: 'post_breakfast', type: '早餐后2小时', name: '早餐后2h', time: '11:00', emoji: '☕' },
+        { key: 'post_lunch', type: '午餐后2小时', name: '午餐后2h', time: '14:30', emoji: '🌞' },
+        { key: 'pre_dinner', type: '晚饭前', name: '晚饭前', time: '17:30', emoji: '🍽️' },
+        { key: 'post_dinner', type: '晚餐后2小时', name: '晚餐后2h', time: '20:00', emoji: '🌙' },
+        { key: 'bedtime', type: '睡前', name: '睡前', time: '22:00', emoji: '😴' }
+    ];
+    const glucoseSlotDefs = (Array.isArray(B.glucoseSlots) && B.glucoseSlots.length)
+        ? B.glucoseSlots : GLUCOSE_SLOT_FALLBACK;
+    const slotByKey = Object.fromEntries(glucoseSlotDefs.map(s => [s.key, s]));
+    const slotTypeMap = Object.fromEntries(glucoseSlotDefs.map(s => [s.key, s.type]));
+    const slotIconMap = Object.fromEntries(glucoseSlotDefs.map(s => [s.key, s.emoji || '🩸']));
+    const slotTimeMap = Object.fromEntries(glucoseSlotDefs.map(s => [s.key, s.time]));
+    // 最近一次概览里各槽位的状态（含实测时刻 measured_at），快速录入改记录时用来预填原时间
+    let lastOverviewSlots = {};
     // 各槽位的预测值/已测值，用于输入框默认值
     const slotPredictions = B.slotPredictions;
-    const slotIconMap = {
-        'fasting': '🌅', 'post_exercise': '🏃', 'post_breakfast': '☕',
-        'post_lunch': '🌞', 'pre_dinner': '🍽️', 'post_dinner': '🌙', 'bedtime': '😴'
-    };
 
     function initSlotLongPress() {
         const container = document.querySelector('.glucose-slots-row');
@@ -978,21 +990,30 @@
     }
 
     function openGlucoseInput(slotKey) {
-        const typeName = slotTypeMap[slotKey] || '';
-        const icon = slotIconMap[slotKey] || '🩸';
-        const defaultValue = slotPredictions[slotKey] || 6.5;
+        const isAdhoc = slotKey === '_adhoc';
+        const typeName = isAdhoc ? '其他时间' : (slotTypeMap[slotKey] || '');
+        const icon = isAdhoc ? '🩸' : (slotIconMap[slotKey] || '🩸');
+        const defaultValue = isAdhoc ? '' : (slotPredictions[slotKey] || 6.5);
+        const nowHm = String(new Date().getHours()).padStart(2, '0') + ':' + String(new Date().getMinutes()).padStart(2, '0');
+        // 测量时间默认值：改已有记录 → 原记录时间；今天新测 → 现在（真实测量时刻比槽位时间更有价值，
+        // 槽位匹配按类型不按时间，不会被改错）；补记旧日期 → 槽位时间（不知道当时几点）
+        const existing = (!isAdhoc && lastOverviewSlots) ? lastOverviewSlots[slotKey] : null;
+        const defaultTime = (existing && existing.status === 'measured' && existing.measured_at)
+            ? existing.measured_at
+            : (overviewDate === todayStr ? nowHm : (slotTimeMap[slotKey] || nowHm));
 
         let modal = document.getElementById('glucoseInputModal');
         if (modal) modal.remove();
 
         const dateHint = overviewDate === todayStr ? '' : ` (${overviewDate.substring(5)})`;
+        const titleText = isAdhoc ? `${icon} 其他时间记一笔血糖${dateHint}` : `${icon} 录入${typeName}血糖${dateHint}`;
 
         const modalHtml = `
             <div class="modal fade" id="glucoseInputModal" tabindex="-1">
                 <div class="modal-dialog modal-sm modal-dialog-centered">
                     <div class="modal-content">
                         <div class="modal-header py-2">
-                            <h6 class="modal-title mb-0">${icon} 录入${typeName}血糖${dateHint}</h6>
+                            <h6 class="modal-title mb-0">${titleText}</h6>
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
                         <div class="modal-body py-3">
@@ -1002,7 +1023,11 @@
                                        style="font-size: 1.5rem;">
                                 <span class="input-group-text">mmol/L</span>
                             </div>
-                            <small class="text-muted d-block mt-2 text-center">输入${typeName}血糖值后点击保存</small>
+                            <label class="form-label small text-muted mt-3 mb-1">测量时间（${overviewDate}）</label>
+                            <input type="time" class="form-control text-center" id="glucoseInputTime" value="${defaultTime}">
+                            ${isAdhoc ? `<label class="form-label small text-muted mt-2 mb-1">备注（选填）</label>
+                            <input type="text" class="form-control" id="glucoseInputNotes" maxlength="80" placeholder="比如：饭后有点头晕">` : ''}
+                            <small class="text-muted d-block mt-2 text-center">${isAdhoc ? '不占用固定时间点，一天可记多条' : `输入${typeName}血糖值后点击保存`}</small>
                         </div>
                         <div class="modal-footer py-2">
                             <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">取消</button>
@@ -1032,17 +1057,11 @@
         modal.addEventListener('hidden.bs.modal', () => modal.remove(), { once: true });
     }
 
-    // 保存血糖槽位数据
+    // 保存血糖槽位数据（slotKey === '_adhoc' 为「其他时间」随手记录）
     async function saveSlotGlucose(slotKey) {
-        const typeMap = {
-            'fasting': '空腹', 'post_exercise': '运动后', 'post_breakfast': '早餐后2小时',
-            'post_lunch': '午餐后2小时', 'pre_dinner': '晚饭前', 'post_dinner': '晚餐后2小时', 'bedtime': '睡前'
-        };
-        // 每个槽位的目标时间（与后端 today_schedule 一致）
-        const slotTimeMap = {
-            'fasting': '07:15', 'post_exercise': '08:45', 'post_breakfast': '11:00',
-            'post_lunch': '14:30', 'pre_dinner': '17:30', 'post_dinner': '20:00', 'bedtime': '22:00'
-        };
+        const isAdhoc = slotKey === '_adhoc';
+        // 类型与时刻都来自用户作息表（slotTypeMap / slotTimeMap），与后端 today_schedule 同源
+        const typeMap = slotTypeMap;
         const input = document.getElementById('glucoseInputValue');
         const value = parseFloat(input.value);
         if (!value || value < 1 || value > 35) {
@@ -1055,10 +1074,15 @@
         btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
 
         try {
-            // 使用当前概览日期 + 槽位的目标时间，避免因录入时间造成的匹配错误
+            // 日期 = 当前概览日期；时间 = 弹窗里填的测量时间（默认现在 / 原记录时间），
+            // 没填就退回槽位时间。槽位匹配按类型不按时间，真实时刻不会被改错槽。
             const dateStr = overviewDate;
-            const targetTime = slotTimeMap[slotKey] || (String(new Date().getHours()).padStart(2, '0') + ':' + String(new Date().getMinutes()).padStart(2, '0'));
+            const nowHm = String(new Date().getHours()).padStart(2, '0') + ':' + String(new Date().getMinutes()).padStart(2, '0');
+            const timeInput = document.getElementById('glucoseInputTime');
+            const targetTime = (timeInput && /^\d{2}:\d{2}$/.test(timeInput.value)) ? timeInput.value : (slotTimeMap[slotKey] || nowHm);
             const timestamp = dateStr + ' ' + targetTime + ':00';
+            const notesInput = document.getElementById('glucoseInputNotes');
+            const label = isAdhoc ? '临时' : typeMap[slotKey];
 
             const res = await fetch('/add', {
                 method: 'POST',
@@ -1066,10 +1090,12 @@
                 body: JSON.stringify({
                     value: value,
                     unit: 'mmol/L',
-                    type: typeMap[slotKey] || '',
+                    type: label || '',
                     timestamp: timestamp,
-                    notes: '',
-                    upsert: true,
+                    notes: isAdhoc ? ((notesInput && notesInput.value.trim()) || '') : '',
+                    // 槽位：同类型同日只保留一条，再录就是修改；「其他时间」：一天可多条，不走重复检查
+                    upsert: !isAdhoc,
+                    ad_hoc: isAdhoc,
                     user_id: currentUserId
                 })
             });
@@ -1077,8 +1103,8 @@
             if (res.ok) {
                 const modal = bootstrap.Modal.getInstance(document.getElementById('glucoseInputModal'));
                 modal.hide();
-                showToast(`${typeMap[slotKey]} ${value.toFixed(1)} mmol/L 已保存`, 'success');
-                slotPredictions[slotKey] = value;
+                showToast(`${label} ${value.toFixed(1)} mmol/L 已保存（${targetTime}）`, 'success');
+                if (!isAdhoc) slotPredictions[slotKey] = value;
                 try {
                     await refreshOverview(overviewDate);
                 } catch (e) {
@@ -1988,16 +2014,12 @@
         // Extract all glucose records from timeline data (按天数筛选)
         const allRecords = [];
 
-        // CGM 槽位定义：用于从 CGM 数据中提取对应时间点的血糖值
-        const cgmSlots = [
-            { minutes: 7 * 60 + 15, type: '空腹' },         // 07:15
-            { minutes: 8 * 60 + 45, type: '运动后' },       // 08:45
-            { minutes: 11 * 60,     type: '餐后2小时' },     // 11:00 早餐后
-            { minutes: 14 * 60 + 30, type: '餐后2小时' },    // 14:30 午餐后
-            { minutes: 17 * 60 + 30, type: '空腹' },         // 17:30 晚饭前
-            { minutes: 20 * 60,     type: '餐后2小时' },     // 20:00 晚餐后
-            { minutes: 22 * 60,     type: '睡前' }           // 22:00
-        ];
+        // CGM 槽位定义：用于从 CGM 数据中提取对应时间点的血糖值（时刻 = 用户作息表；
+        // 达标口径与首页卡片一致：空腹/晚饭前按空腹，其余按餐后）
+        const cgmSlots = glucoseSlotDefs.map(s => ({
+            minutes: parseInt(s.time.split(':')[0], 10) * 60 + parseInt(s.time.split(':')[1], 10),
+            type: cgmComplianceType(s)
+        }));
 
         timelineData.forEach(day => {
             // 按天数筛选（天级别粗筛）
@@ -4678,6 +4700,22 @@
         }
     }
 
+    // AI 识别结果里的时间可以改：改的是 parsedData[idx].datetime，提交时原样发给 batch_add
+    function toDatetimeLocal(dt) {
+        const s = String(dt || '').replace(' ', 'T');
+        return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) ? s.slice(0, 16) : '';
+    }
+
+    function previewDatetimeInput(item) {
+        return `<input type="datetime-local" class="form-control form-control-sm preview-dt" style="max-width: 13.5rem; display: inline-block;"
+                    value="${toDatetimeLocal(item.datetime)}" data-idx="${item._idx}" onchange="updateParsedDatetime(this)" title="识别出的时间不对？点这里改">`;
+    }
+
+    function updateParsedDatetime(input) {
+        const item = parsedData[Number(input.dataset.idx)];
+        if (item && input.value) item.datetime = input.value.replace('T', ' ') + ':00';
+    }
+
     function renderPreview() {
         const container = document.getElementById('previewList');
         container.innerHTML = '';
@@ -4692,7 +4730,8 @@
         const mealTypes = ['早餐', '午餐', '晚餐', '加餐'];
         const exerciseTypes = EXERCISE_TYPES;
 
-        parsedData.forEach(item => {
+        parsedData.forEach((item, i) => {
+            item._idx = i;  // 预览里改时间要找回这条记录
             // 判断是否有餐食特征（碳水/GI/饮食分析）
             const hasMealTraits = item.carbs_grams || item.gi_value || item.diet_analysis;
             // 判断是否有实质运动数据（排除零值）
@@ -4747,7 +4786,7 @@
                             <span class="badge bg-warning text-dark ms-2">${item.type}</span>
                         </div>
                         <div class="mt-1">
-                            <small class="text-muted">${item.datetime}</small>
+                            ${previewDatetimeInput(item)}
                             ${item.notes ? `<p class="mb-0 small text-secondary">${item.notes}</p>` : ''}
                         </div>
                     </div>
@@ -4778,7 +4817,7 @@
                                 ${getUserBadge(item)}<strong style="color: #9C27B0; font-size: 1.2rem;">${item.systolic_pressure}/${item.diastolic_pressure} mmHg</strong>
                                 <span class="badge bg-${bpColor} ms-2">${bpStatus}</span>
                             </div>
-                            <small class="text-muted">${item.datetime}</small>
+                            ${previewDatetimeInput(item)}
                         </div>
                         <div class="mt-1">
                             <span class="badge" style="background: #9C27B0;">${item.type}</span>
@@ -4814,7 +4853,7 @@
                             <div>
                                 ${getUserBadge(item)}<strong style="color: #00897B; font-size: 1.2rem;">⚖️ ${item.weight} kg</strong>
                             </div>
-                            <small class="text-muted">${item.datetime}</small>
+                            ${previewDatetimeInput(item)}
                         </div>
                         ${bodyCompCount > 0 ? `
                             <div class="d-flex flex-wrap gap-1 mt-2">${bodyCompValues.join('')}</div>
@@ -4836,7 +4875,7 @@
                     <div class="list-group-item mb-1" style="border-left: 3px solid ${item.type === '加餐' ? '#e91e8c' : '#fd7e14'};">
                         <div class="d-flex justify-content-between align-items-center">
                             ${getUserBadge(item)}<span class="badge" style="background: ${item.type === '加餐' ? '#e91e8c' : '#fd7e14'};">${escapeHtml(item.type)}</span>
-                            <small class="text-muted">${escapeHtml(item.datetime)}</small>
+                            ${previewDatetimeInput(item)}
                         </div>
                         <p class="mb-1">${escapeHtml(item.notes) || '未识别食物'}</p>
                         <div class="small text-muted">
@@ -4855,7 +4894,7 @@
                     <div class="list-group-item mb-1" style="border-left: 3px solid #7cb889;">
                         <div class="d-flex justify-content-between align-items-center">
                             ${getUserBadge(item)}<span class="badge" style="background: #7cb889;">${item.type}</span>
-                            <small class="text-muted">${item.datetime}</small>
+                            ${previewDatetimeInput(item)}
                         </div>
                         <div class="mt-1">
                             🏃 <strong>${item.distance || 0} km</strong>
@@ -4913,7 +4952,7 @@
                         </div>
                         <div class="small text-muted mt-1">
                             ${item.medication_timing ? `服用时机: ${escapeHtml(item.medication_timing)}` : ''}
-                            · ${escapeHtml(item.datetime)}
+                            ${previewDatetimeInput(item)}
                         </div>
                         ${item.notes ? `<p class="mb-0 small text-secondary mt-1">${escapeHtml(item.notes)}</p>` : ''}
                         ${actionHtml}
@@ -5748,6 +5787,133 @@
         if (!el || !lb) return;
         const days = SYNC_DAYS_OPTS[Number(el.value)];
         if (days) lb.textContent = days + ' 天';
+    }
+
+    // ── 血糖测量作息表（槽位编辑器） ──
+    // 每行：名称 + 类别（标准词，决定达标标准）+ 时刻 + 是否参与 AI 预测。保存后整表覆盖，
+    // 只影响之后的预测与首页卡片，历史记录不动。没改过的账号 = 默认 7 个。
+    let slotDraft = [];
+    let slotDefaults = [];
+    let slotTypeOptions = [];
+
+    // CGM 读数归到槽位后用哪个达标标准（与后端 glucose_slots.cgm_compliance_type 一致）
+    function cgmComplianceType(slot) {
+        const t = slot.type || '';
+        if (t === '空腹' || t === '餐前' || slot.key === 'pre_dinner') return '空腹';
+        if (t === '运动后' || t === '睡前') return t;
+        return '餐后2小时';
+    }
+
+    async function loadGlucoseSlots() {
+        const box = document.getElementById('glucoseSlotEditor');
+        if (!box || box.dataset.loaded === '1') return;
+        try {
+            const res = await fetch('/api/user/slots', { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            const data = await res.json();
+            if (!res.ok || data.status !== 'success') return;
+            const d = data.data || {};
+            slotDraft = JSON.parse(JSON.stringify(d.slots || []));
+            slotDefaults = JSON.parse(JSON.stringify(d.defaults || []));
+            slotTypeOptions = d.types || [];
+            box.dataset.loaded = '1';
+            renderSlotEditor();
+        } catch (e) {
+            console.error('加载测量时间点失败', e);
+            box.innerHTML = '<div class="text-muted small">加载失败，请刷新重试</div>';
+        }
+    }
+
+    function renderSlotEditor() {
+        const box = document.getElementById('glucoseSlotEditor');
+        if (!box) return;
+        if (!slotDraft.length) {
+            box.innerHTML = '<div class="text-muted small mb-2">还没有时间点，点「添加时间点」加一个。</div>';
+            return;
+        }
+        box.innerHTML = slotDraft.map((s, i) => `
+            <div class="d-flex align-items-center gap-2 mb-2 slot-row" data-idx="${i}">
+                <input class="form-control form-control-sm slot-name" style="max-width:8.5rem;" value="${escapeHtml(s.name || '')}" maxlength="12" title="显示名称">
+                <select class="form-select form-select-sm slot-type" style="max-width:8.5rem;" title="测量类别（决定用哪个达标标准）" onchange="onSlotTypeChange(this)">
+                    ${slotTypeOptions.map(t => `<option value="${escapeHtml(t)}" ${t === s.type ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
+                </select>
+                <input type="time" class="form-control form-control-sm slot-time" style="max-width:7.5rem;" value="${escapeHtml(s.time || '')}" title="默认测量时刻">
+                <div class="form-check form-switch m-0" title="是否参与 AI 预测">
+                    <input class="form-check-input slot-predict" type="checkbox" ${s.predict !== false ? 'checked' : ''}>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-danger slot-remove" onclick="removeSlotRow(this)" title="删除">×</button>
+            </div>`).join('');
+    }
+
+    async function addSlotRow() {
+        // 设置页刚打开、作息表还没加载完就点「添加」时，先等加载完成，
+        // 避免基于空草稿渲染出没有类别选项的行（弱网下真实可遇）
+        if (!slotTypeOptions.length) await loadGlucoseSlots();
+        if (!slotTypeOptions.length) {
+            showToast('作息表还没加载完，请稍候再试', 'warning');
+            return;
+        }
+        const used = new Set(slotDraft.map(s => s.type));
+        const type = slotTypeOptions.find(t => !used.has(t)) || slotTypeOptions[0] || '餐后2小时';
+        slotDraft.push({ key: '', type, name: type, time: '12:00', predict: true });
+        renderSlotEditor();
+    }
+
+    function removeSlotRow(btn) {
+        const row = btn.closest('.slot-row');
+        if (!row) return;
+        slotDraft.splice(Number(row.dataset.idx), 1);
+        renderSlotEditor();
+    }
+
+    function resetSlotEditor() {
+        slotDraft = JSON.parse(JSON.stringify(slotDefaults));
+        renderSlotEditor();
+    }
+
+    function onSlotTypeChange(sel) {
+        // 名称还是旧类别的默认名时跟着换；用户自己起的名字不动
+        const row = sel.closest('.slot-row');
+        const draft = slotDraft[Number(row.dataset.idx)];
+        const nameInput = row.querySelector('.slot-name');
+        if (draft && (!nameInput.value.trim() || nameInput.value.trim() === draft.type)) {
+            nameInput.value = sel.value;
+        }
+    }
+
+    async function saveGlucoseSlots() {
+        const rows = Array.from(document.querySelectorAll('#glucoseSlotEditor .slot-row'));
+        if (!rows.length) {
+            showToast('请至少保留一个测量时间点', 'warning');
+            return;
+        }
+        const slots = rows.map(row => ({
+            key: (slotDraft[Number(row.dataset.idx)] || {}).key || '',
+            name: row.querySelector('.slot-name').value.trim(),
+            type: row.querySelector('.slot-type').value,
+            time: row.querySelector('.slot-time').value,
+            predict: row.querySelector('.slot-predict').checked
+        }));
+        const btn = document.getElementById('saveSlotsBtn');
+        btn.disabled = true;
+        try {
+            const res = await fetch('/api/user/slots', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ slots })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.status !== 'success') {
+                showToast(data.message || '保存失败，请重试', 'danger');
+                return;
+            }
+            showToast('测量时间点已更新', 'success');
+            // 首页卡片 / 快速录入 / 预测时间点都读这份作息表，刷新页面后生效
+            setTimeout(() => window.location.reload(), 600);
+        } catch (e) {
+            showToast('保存失败，请重试', 'danger');
+        } finally {
+            btn.disabled = false;
+        }
     }
 
     async function saveUserSettings() {
@@ -7662,6 +7828,7 @@
         loadEnabledModules();
         initBrandingSettings();
         loadGarminStatus();
+        loadGlucoseSlots();
     });
 
     // ── Garmin 绑定：每个人绑自己的账号，数据各进各的 ──

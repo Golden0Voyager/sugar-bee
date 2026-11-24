@@ -3,6 +3,7 @@ import traceback
 
 from flask import Blueprint, jsonify, request
 
+import glucose_slots
 import settings
 from services import build_timeline
 from user_manager import UserManager
@@ -238,16 +239,8 @@ def api_day_overview():
         weekday_name = target_date.strftime('%A')
         day_of_month = target_date.day
 
-        # 血糖时间轴
-        today_schedule = [
-            {'key': 'fasting', 'name': '空腹', 'time': '07:15', 'icon': '🌅'},
-            {'key': 'post_exercise', 'name': '运动后', 'time': '08:45', 'icon': '🏃'},
-            {'key': 'post_breakfast', 'name': '早餐后2h', 'time': '11:00', 'icon': '☕'},
-            {'key': 'post_lunch', 'name': '午餐后2h', 'time': '14:30', 'icon': '🌞'},
-            {'key': 'pre_dinner', 'name': '晚饭前', 'time': '17:30', 'icon': '🍽️'},
-            {'key': 'post_dinner', 'name': '晚餐后2h', 'time': '20:00', 'icon': '🌙'},
-            {'key': 'bedtime', 'name': '睡前', 'time': '22:00', 'icon': '😴'}
-        ]
+        # 血糖时间轴：该用户的作息表（没自定义 = 默认 7 个）
+        today_schedule = glucose_slots.slots_from_user(user_manager.get_user(current_user_id))
 
         c.execute("""
             SELECT value, type, timestamp, is_predicted
@@ -262,7 +255,8 @@ def api_day_overview():
         predicted_count = 0
         for slot in today_schedule:
             slot_data = {'key': slot['key'], 'name': slot['name'], 'time': slot['time'],
-                         'icon': slot['icon'], 'value': None, 'status': 'pending', 'compliance': None}
+                         'icon': slot.get('emoji') or slot['icon'], 'type': slot['type'],
+                         'value': None, 'status': 'pending', 'compliance': None}
             measured_match = predicted_match = None
             for r in records:
                 rt = r['type'] or ''
@@ -273,11 +267,7 @@ def api_day_overview():
                         rh = int(rt_time.split(':')[0])
                     except Exception:
                         rh = -1
-                matched = False
-                is_generic_post = '餐后' in rt and not ('早餐后' in rt or '午餐后' in rt or '晚餐后' in rt)
-                is_generic_pre = '餐前' in rt and not ('早餐前' in rt or '午餐前' in rt or '晚餐前' in rt or '晚饭前' in rt)
-                if slot['key'] == 'fasting' and '空腹' in rt or slot['key'] == 'post_exercise' and '运动后' in rt or slot['key'] == 'post_breakfast' and ('早餐后' in rt or (is_generic_post and 10 <= rh < 13)) or slot['key'] == 'post_lunch' and ('午餐后' in rt or (is_generic_post and 13 <= rh < 17)) or slot['key'] == 'pre_dinner' and ('晚饭前' in rt or '晚餐前' in rt or (is_generic_pre and 16 <= rh < 19)) or slot['key'] == 'post_dinner' and ('晚餐后' in rt or (is_generic_post and 19 <= rh < 23)) or slot['key'] == 'bedtime' and '睡前' in rt:
-                    matched = True
+                matched = glucose_slots.match_slot(slot, rt, rh)
                 if matched:
                     if not r['is_predicted'] and not measured_match:
                         measured_match = r
@@ -309,12 +299,13 @@ def api_day_overview():
                 slot_data['value'] = cgm_match['value']
                 slot_data['status'] = 'measured'
                 slot_data['cgm'] = True
-                result = settings.check_glucose_compliance(cgm_match['value'], '空腹' if slot['key'] == 'fasting' else '餐后2小时')
+                result = settings.check_glucose_compliance(cgm_match['value'], glucose_slots.cgm_compliance_type(slot))
                 slot_data['compliance'] = result['level']
                 measured_count += 1
             elif chosen:
                 slot_data['value'] = chosen['value']
                 slot_data['status'] = 'predicted' if chosen['is_predicted'] else 'measured'
+                slot_data['measured_at'] = (chosen['timestamp'] or '')[11:16]
                 result = settings.check_glucose_compliance(chosen['value'], chosen['type'])
                 slot_data['compliance'] = result['level']
                 if slot_data['status'] == 'measured':

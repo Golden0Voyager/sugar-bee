@@ -60,7 +60,8 @@ class UserManager:
                u.phone, u.email,
                p.name, p.birth_year, p.birth_month, p.birth_day, p.height, p.weight, p.gender, p.target_weight,
                p.default_meals, p.target_ranges, p.enabled_modules,
-               p.app_name, p.app_emoji, p.app_tagline, p.persona, p.garmin_sync_days
+               p.app_name, p.app_emoji, p.app_tagline, p.persona, p.garmin_sync_days,
+               p.glucose_slots
         FROM app_users u
         LEFT JOIN user_profiles p ON u.id = p.user_id
     """
@@ -69,7 +70,8 @@ class UserManager:
     def _parse_user_row(row):
         """将 SQL 查询行解析为用户字典（JSON 字段反序列化）"""
         user = dict(row)
-        for field, default in [('enabled_modules', []), ('default_meals', {}), ('target_ranges', {})]:
+        for field, default in [('enabled_modules', []), ('default_meals', {}), ('target_ranges', {}),
+                               ('glucose_slots', None)]:
             if user.get(field):
                 try:
                     user[field] = json.loads(user[field])
@@ -216,7 +218,7 @@ class UserManager:
         if not partial_data:
             return
 
-        json_fields = {'default_meals', 'target_ranges', 'enabled_modules'}
+        json_fields = {'default_meals', 'target_ranges', 'enabled_modules', 'glucose_slots'}
         scalar_fields = {'name', 'birth_year', 'birth_month', 'birth_day', 'height', 'weight', 'gender', 'target_weight',
                          'app_name', 'app_emoji', 'app_tagline', 'persona', 'garmin_sync_days'}
         aliases = {'target': 'target_ranges'}
@@ -266,6 +268,16 @@ class UserManager:
                 UPDATE user_profiles SET enabled_modules = ?, updated_at = CURRENT_TIMESTAMP
                 WHERE user_id = ?
             """, (json.dumps(modules or []), user_id))
+            conn.commit()
+
+    def set_glucose_slots(self, user_id, slots):
+        """仅更新用户的血糖测量作息表（glucose_slots.validate_slots 校验后的数组）"""
+        with _db_conn(self.db_path) as conn:
+            c = conn.cursor()
+            c.execute("""
+                UPDATE user_profiles SET glucose_slots = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = ?
+            """, (json.dumps(slots, ensure_ascii=False), user_id))
             conn.commit()
 
     def get_user_config(self, user_id):

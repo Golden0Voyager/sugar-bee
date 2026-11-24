@@ -5,6 +5,7 @@ import traceback
 from flask import Blueprint, current_app, jsonify, request
 
 import branding
+import glucose_slots
 import settings
 from user_manager import UserManager
 from utils.auth import admin_required, login_required, start_session
@@ -135,6 +136,39 @@ def update_user_modules():
             return api_error("请至少保留一个功能模块", status_code=400, error_type='validation_error')
         user_manager.set_enabled_modules(user_manager.get_current_user_id(), valid)
         return api_success(data={'enabled_modules': valid}, message="模块设置已更新")
+    except Exception as e:
+        traceback.print_exc()
+        return api_error(str(e), status_code=500)
+
+@bp_user.route('/api/user/slots', methods=['GET'])
+@login_required
+def get_user_slots():
+    """返回当前用户的血糖测量作息表（槽位）+ 默认值 + 可选类别，设置页编辑器用"""
+    try:
+        user = user_manager.get_user(user_manager.get_current_user_id()) or {}
+        return api_success(data={
+            'slots': glucose_slots.slots_from_user(user),
+            'defaults': glucose_slots.default_slots(),
+            'types': list(glucose_slots.GLUCOSE_SLOT_TYPES),
+            'limits': {'max_slots': glucose_slots.MAX_SLOTS, 'name_max_len': glucose_slots.NAME_MAX_LEN},
+        })
+    except Exception as e:
+        traceback.print_exc()
+        return api_error(str(e), status_code=500)
+
+
+@bp_user.route('/api/user/slots', methods=['POST'])
+@login_required
+def update_user_slots():
+    """保存当前用户的血糖测量作息表。校验在 glucose_slots.validate_slots（类别必须标准词、
+    时刻不重复、类别不重复），通过后整表覆盖。只影响之后的预测与显示，历史记录不动。
+    """
+    try:
+        slots, error = glucose_slots.validate_slots((request.json or {}).get('slots'))
+        if error:
+            return api_error(error, status_code=400, error_type='validation_error')
+        user_manager.set_glucose_slots(user_manager.get_current_user_id(), slots)
+        return api_success(data={'slots': slots}, message='测量时间点已更新')
     except Exception as e:
         traceback.print_exc()
         return api_error(str(e), status_code=500)
