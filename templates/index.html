@@ -171,8 +171,8 @@
                     <div id="imagePreviewList" class="d-flex gap-2 flex-wrap"></div>
                 </div>
 
-                <!-- Main Input Bar -->
-                <div class="d-flex align-items-end gap-2 position-relative">
+                <!-- Main Input Bar：圆钮与输入框中轴对齐，文字标签单独一行 -->
+                <div class="d-flex align-items-center gap-2 position-relative">
                     <!-- Text Input -->
                     <div class="flex-grow-1 position-relative">
                         <textarea class="form-control" id="aiInput" rows="1"
@@ -181,45 +181,43 @@
                                   oninput="autoResizeTextarea(this)"></textarea>
                     </div>
 
-                    <!-- Action Buttons：圆钮下方带文字标签，老人不用猜图标 -->
+                    <!-- Action Buttons -->
                     <div class="d-flex gap-2">
                         <!-- Image Upload Button -->
-                        <div class="d-flex flex-column align-items-center">
-                            <label class="btn btn-light rounded-circle d-flex align-items-center justify-content-center"
-                                   for="imageUpload"
-                                   title="上传图片（可多选）"
-                                   style="width: 48px; height: 48px; cursor: pointer;">
-                                <i class="bi bi-image text-primary" style="font-size: 1.2rem;"></i>
-                                <input type="file" id="imageUpload" accept="image/*" multiple class="d-none" onchange="previewImage(this)">
-                            </label>
-                            <small class="text-muted" style="font-size: 0.7rem;">拍照</small>
-                        </div>
+                        <label class="btn btn-light rounded-circle d-flex align-items-center justify-content-center"
+                               for="imageUpload"
+                               title="上传图片（可多选）"
+                               style="width: 48px; height: 48px; cursor: pointer;">
+                            <i class="bi bi-image text-primary" style="font-size: 1.2rem;"></i>
+                            <input type="file" id="imageUpload" accept="image/*" multiple class="d-none" onchange="previewImage(this)">
+                        </label>
 
                         <!-- Voice Input Button -->
-                        <div class="d-flex flex-column align-items-center">
-                            <button class="btn btn-light rounded-circle d-flex align-items-center justify-content-center"
-                                    type="button"
-                                    id="speechBtn"
-                                    title="语音输入"
-                                    style="width: 48px; height: 48px;">
-                                <i class="bi bi-mic-fill text-success" style="font-size: 1.2rem;"></i>
-                            </button>
-                            <small class="text-muted" style="font-size: 0.7rem;">语音</small>
-                        </div>
+                        <button class="btn btn-light rounded-circle d-flex align-items-center justify-content-center"
+                                type="button"
+                                id="speechBtn"
+                                title="语音输入"
+                                style="width: 48px; height: 48px;">
+                            <i class="bi bi-mic-fill text-success" style="font-size: 1.2rem;"></i>
+                        </button>
 
                         <!-- Submit/Analyze Button -->
-                        <div class="d-flex flex-column align-items-center">
-                            <button type="button" class="btn btn-primary rounded-circle d-flex align-items-center justify-content-center"
-                                    onclick="analyzeText()"
-                                    id="analyzeBtn"
-                                    title="识别并添加"
-                                    style="width: 48px; height: 48px;">
-                                <i class="bi bi-send-fill" id="btnIcon" style="font-size: 1.2rem;"></i>
-                                <div class="spinner-border spinner-border-sm d-none" id="btnSpinner" role="status" style="width: 1.2rem; height: 1.2rem;"></div>
-                            </button>
-                            <small class="text-muted" style="font-size: 0.7rem;">识别</small>
-                        </div>
+                        <button type="button" class="btn btn-primary rounded-circle d-flex align-items-center justify-content-center"
+                                onclick="analyzeText()"
+                                id="analyzeBtn"
+                                title="识别并添加"
+                                style="width: 48px; height: 48px;">
+                            <i class="bi bi-send-fill" id="btnIcon" style="font-size: 1.2rem;"></i>
+                            <div class="spinner-border spinner-border-sm d-none" id="btnSpinner" role="status" style="width: 1.2rem; height: 1.2rem;"></div>
+                        </button>
                     </div>
+                </div>
+
+                <!-- 按钮文字标签：单独一行，与上方三个圆钮逐一对齐，老人不用猜图标 -->
+                <div class="d-flex justify-content-end gap-2 mt-1">
+                    <small class="text-muted text-center" style="width: 48px; font-size: 0.7rem;">拍照</small>
+                    <small class="text-muted text-center" style="width: 48px; font-size: 0.7rem;">语音</small>
+                    <small class="text-muted text-center" style="width: 48px; font-size: 0.7rem;">识别</small>
                 </div>
 
                 <!-- AI Preview Area -->
@@ -324,12 +322,12 @@
                     </div>
                     {% endfor %}
                 </div>
-                <!-- 不在固定时间点测的（突发、不舒服随手测）：单独记一笔，不影响上面的槽位 -->
-                <div class="text-end mt-1">
-                    <a href="#" class="text-decoration-none d-inline-flex align-items-center px-3 py-2 rounded-pill"
+                <!-- 不在固定时间点测的（突发、不舒服随手测）：单独记一笔，不影响上面的槽位；占满整行让文字更充分 -->
+                <div class="mt-2">
+                    <a href="#" class="text-decoration-none d-flex align-items-center justify-content-center w-100 px-3 py-2 rounded-pill"
                        onclick="openGlucoseInput('_adhoc'); return false;"
-                       style="background: rgba(139,92,246,0.08); color: var(--md-primary, #7C3AED); font-size: 0.875rem; min-height: 40px;"
-                       title="在任意时间记一条血糖，不影响上面的固定时间点">＋ 其他时间测了？记一笔</a>
+                       style="background: rgba(139,92,246,0.08); color: var(--md-primary, #7C3AED); font-size: 0.9rem; min-height: 44px;"
+                       title="在任意时间记一条血糖，不影响上面的固定时间点">＋ 其他时间测了？临时记一笔血糖（可补记前几天）</a>
                 </div>
                 <!-- 进度条：每个slot对应一个等宽分段 -->
                 <div class="today-progress" style="margin-top: 15px;">

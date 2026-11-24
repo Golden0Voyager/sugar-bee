@@ -1803,6 +1803,27 @@
         }
 
         /* Phone */
+        /* 平板竖屏 / 电脑半屏窗口（481-700px）：与手机同样 4+3 换行，避免 7 个挤一行截断 */
+        @media (max-width: 700px) and (min-width: 481px) {
+            .glucose-slots-row {
+                flex-wrap: wrap !important;
+                justify-content: center !important;
+                gap: 8px !important;
+            }
+            .glucose-slot {
+                flex: 0 0 calc(25% - 6px) !important;
+                width: calc(25% - 6px);
+                padding: 12px 4px;
+                min-height: 96px;
+                aspect-ratio: auto;
+                overflow: visible;
+            }
+            .slot-icon { font-size: 1.2rem !important; }
+            .slot-value { font-size: 1.05rem !important; }
+            .slot-name { font-size: 1rem !important; font-weight: 500 !important; white-space: nowrap; }
+            .slot-time { font-size: 0.95rem !important; white-space: nowrap; }
+        }
+
         @media (max-width: 480px) {
             body {
                 font-size: 18px;
