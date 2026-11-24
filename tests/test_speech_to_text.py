@@ -1,7 +1,8 @@
-"""蚂蚁百灵 ASR 测试：ai_client.call_speech_to_text 行为 + /api/chat/speech_to_text 路由守卫
+"""蚂蚁百灵 ASR 测试：双路转写（audio-flash 主路 + asr-tiny 兜底）+ /api/chat/speech_to_text 路由守卫
 
-上游接口（OpenAI 兼容 audio/transcriptions）：仅收 wav/mp3，≤10MB、≤30 秒；
-所有失败路径（未配 key / 鉴权失败 / 上游异常 / 空文本）都返回 None，由路由层转成用户可读提示。
+主路 Ming-3.0-audio-flash 走 chat 接口传音频（数字直接出阿拉伯数字）；兜底 Ming-3.0-asr-tiny
+走 OpenAI 兼容 transcriptions 接口。上游仅收 wav/mp3，≤10MB、≤30 秒；所有失败路径都返回 None，
+由路由层转成用户可读提示。
 """
 import io
 from unittest.mock import MagicMock, patch
@@ -19,14 +20,67 @@ class TestCallSpeechToText:
             assert call_speech_to_text(_TINY_WAV) is None
             mock_post.assert_not_called()
 
-    def test_success_returns_text(self):
+    def test_flash_primary_success(self):
+        with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
+             patch.object(ai_client, '_transcribe_via_flash', return_value='空腹6.5') as mock_flash, \
+             patch.object(ai_client, '_transcribe_via_asr_tiny') as mock_tiny:
+            assert call_speech_to_text(_TINY_WAV) == '空腹6.5'
+            mock_flash.assert_called_once_with(_TINY_WAV)
+            mock_tiny.assert_not_called()
+
+    def test_flash_cleans_language_prefix(self):
+        """audio-flash 输出带语言标签前缀（Chinese\t...），必须清洗掉"""
+        assert ai_client._clean_transcript('Chinese\t今天早上空腹血糖6.25') == '今天早上空腹血糖6.25'
+        assert ai_client._clean_transcript('  English\thello  ') == 'hello'
+        assert ai_client._clean_transcript('正常没有前缀') == '正常没有前缀'
+
+    def test_flash_empty_falls_back_to_asr_tiny(self):
+        with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
+             patch.object(ai_client, '_transcribe_via_flash', return_value=None) as mock_flash, \
+             patch.object(ai_client, '_transcribe_via_asr_tiny', return_value='兜底文本') as mock_tiny:
+            assert call_speech_to_text(_TINY_WAV) == '兜底文本'
+            mock_flash.assert_called_once()
+            mock_tiny.assert_called_once_with(_TINY_WAV, filename='recording.wav', language='zh')
+
+    def test_flash_exception_falls_back(self):
+        def boom(*a, **k):
+            raise RuntimeError('网络断了')
+        with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
+             patch.object(ai_client, '_transcribe_via_flash', side_effect=boom), \
+             patch.object(ai_client, '_transcribe_via_asr_tiny', return_value='兜底') as mock_tiny:
+            assert call_speech_to_text(_TINY_WAV) == '兜底'
+            mock_tiny.assert_called_once()
+
+    def test_both_paths_fail_returns_none(self):
+        with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
+             patch.object(ai_client, '_transcribe_via_flash', return_value=None), \
+             patch.object(ai_client, '_transcribe_via_asr_tiny', return_value=None):
+            assert call_speech_to_text(_TINY_WAV) is None
+
+
+class TestTranscribeEndpoints:
+    def test_flash_uses_chat_endpoint_with_audio(self):
         resp = MagicMock(status_code=200)
-        resp.json.return_value = {'text': ' 空腹6.5，跑步5公里 ', 'id': 'x'}
+        resp.json.return_value = {'choices': [{'message': {'content': 'Chinese\t空腹6.5'}}]}
+        with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
+             patch.object(ai_client.settings, 'ANTLING_BASE_URL', 'https://api.ant-ling.com'), \
+             patch.object(ai_client.settings, 'ANTLING_TRANSCRIBE_MODEL', 'Ming-3.0-audio-flash'), \
+             patch('ai_client.httpx.post', return_value=resp) as mock_post:
+            assert ai_client._transcribe_via_flash(_TINY_WAV) == '空腹6.5'
+        args, kwargs = mock_post.call_args
+        assert args[0] == 'https://api.ant-ling.com/v1/chat/completions'
+        assert kwargs['json']['model'] == 'Ming-3.0-audio-flash'
+        assert kwargs['json']['temperature'] == 0
+        assert kwargs['json']['messages'][0]['content'][1]['input_audio']['format'] == 'wav'
+
+    def test_tiny_uses_transcriptions_endpoint(self):
+        resp = MagicMock(status_code=200)
+        resp.json.return_value = {'text': ' 空腹6.5 '}
         with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
              patch.object(ai_client.settings, 'ANTLING_BASE_URL', 'https://api.ant-ling.com'), \
              patch.object(ai_client.settings, 'ANTLING_ASR_MODEL', 'Ming-3.0-asr-tiny'), \
              patch('ai_client.httpx.post', return_value=resp) as mock_post:
-            assert call_speech_to_text(_TINY_WAV) == '空腹6.5，跑步5公里'
+            assert ai_client._transcribe_via_asr_tiny(_TINY_WAV) == '空腹6.5'
         args, kwargs = mock_post.call_args
         assert args[0] == 'https://api.ant-ling.com/v1/audio/transcriptions'
         assert kwargs['headers']['Authorization'] == 'Bearer k'
@@ -34,30 +88,17 @@ class TestCallSpeechToText:
         assert kwargs['data']['language'] == 'zh'
         assert kwargs['files']['file'][2] == 'audio/wav'
 
-    def test_auth_failure_returns_none(self):
+    def test_tiny_non_200_returns_none(self):
         resp = MagicMock(status_code=401, text='unauthorized')
         with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'bad'), \
              patch('ai_client.httpx.post', return_value=resp):
-            assert call_speech_to_text(_TINY_WAV) is None
+            assert ai_client._transcribe_via_asr_tiny(_TINY_WAV) is None
 
-    def test_upstream_error_returns_none(self):
+    def test_flash_non_200_returns_none(self):
         resp = MagicMock(status_code=500, text='boom')
         with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
              patch('ai_client.httpx.post', return_value=resp):
-            assert call_speech_to_text(_TINY_WAV) is None
-
-    def test_empty_text_returns_none(self):
-        resp = MagicMock(status_code=200)
-        resp.json.return_value = {'text': '  '}
-        with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
-             patch('ai_client.httpx.post', return_value=resp):
-            assert call_speech_to_text(_TINY_WAV) is None
-
-    def test_network_exception_returns_none(self):
-        import httpx
-        with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
-             patch('ai_client.httpx.post', side_effect=httpx.ConnectError('blocked')):
-            assert call_speech_to_text(_TINY_WAV) is None
+            assert ai_client._transcribe_via_flash(_TINY_WAV) is None
 
 
 class TestSpeechToTextRoute:
@@ -111,3 +152,15 @@ class TestSpeechToTextRoute:
                 data={'audio': (io.BytesIO(_TINY_WAV), 'recording.wav')},
                 content_type='multipart/form-data')
             assert res.status_code == 502
+
+    def test_429_when_waf_rate_limited(self, client_authenticated, isolate_db):
+        """上游 WAF 限流（连续高频调用后 403 HTML）要给出准确的「等一两分钟」提示"""
+        with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
+             patch.object(ai_client, 'call_speech_to_text', return_value=None), \
+             patch.object(ai_client, 'LAST_ASR_ERROR', 'rate_limited'):
+            res = client_authenticated.post(
+                '/api/chat/speech_to_text',
+                data={'audio': (io.BytesIO(_TINY_WAV), 'recording.wav')},
+                content_type='multipart/form-data')
+            assert res.status_code == 429
+            assert '限流' in res.get_json()['message']

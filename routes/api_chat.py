@@ -222,5 +222,7 @@ def speech_to_text():
 
     text = ai_client.call_speech_to_text(wav_bytes, filename=file.filename)
     if text is None:
+        if getattr(ai_client, 'LAST_ASR_ERROR', '') == 'rate_limited':
+            return api_error('语音服务被临时限流（短时间内调用过多），请过几分钟再试', status_code=429)
         return api_error('语音识别服务暂不可用或没有识别到内容，请稍后再试或改用键盘输入', status_code=502)
     return api_success(data={'text': text}, message='语音识别成功')

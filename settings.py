@@ -37,6 +37,9 @@ AI_TASK_PROVIDER_ORDER = {
 # key 在 .env 里配 ANTLING_API_KEY；若 key 来自转售平台，再配 ANTLING_BASE_URL 指向其网关。
 ANTLING_API_KEY = os.getenv('ANTLING_API_KEY', '')
 ANTLING_BASE_URL = os.getenv('ANTLING_BASE_URL', 'https://api.ant-ling.com').rstrip('/')
+# 主路：Ming-3.0-audio-flash 逐字转写（数字直接出阿拉伯数字，2026-11-24 四组对比胜出）；
+# 兑底：Ming-3.0-asr-tiny 官方 transcriptions 接口（主路失败/空输出时自动降级）。均可配。
+ANTLING_TRANSCRIBE_MODEL = os.getenv('ANTLING_TRANSCRIBE_MODEL', 'Ming-3.0-audio-flash')
 ANTLING_ASR_MODEL = os.getenv('ANTLING_ASR_MODEL', 'Ming-3.0-asr-tiny')
 ANTLING_ASR_MAX_BYTES = 10 * 1024 * 1024
 ANTLING_ASR_MAX_SECONDS = 30
