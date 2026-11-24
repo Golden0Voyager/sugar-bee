@@ -92,6 +92,17 @@ class TestFrontendWiring:
         assert 'id="glucoseInputTime"' in js               # 快速录入弹窗有测量时间栏
         assert 'id="glucoseInputDate"' in js               # 快速录入弹窗有日期栏（可补记过去的日子）
         assert '>血糖值</label>' in js                      # 数值输入框有明确标签，老人不用猜空框是填什么
+
+    def test_app_js_voice_errors_are_never_silent(self):
+        """语音已改走自建 ASR（蚂蚁百灵）：录音/上传的每个失败路径都要有人话提示"""
+        with open(os.path.join('static', 'js', 'app.js'), encoding='utf-8') as fh:
+            js = fh.read()
+        assert 'encodeWav' in js                            # 前端自封 WAV（上游只收 wav/mp3）
+        assert '/api/chat/speech_to_text' in js             # 自建转写端点
+        assert '不支持录音' in js                            # 非HTTPS 等环境提前解释，不静默
+        assert '麦克风不可用' in js                           # 权限被拒有人话提示
+        assert '已达 30 秒录音上限' in js                     # 上游 30 秒上限自动停止并告知
+        assert 'webkitSpeechRecognition' not in js          # 不再依赖浏览器语音实现（Chrome 国内不可用）
         assert "ad_hoc: isAdhoc" in js and "upsert: !isAdhoc" in js
         assert "type: label || ''" in js and "isAdhoc ? '临时'" in js
         assert 'function previewDatetimeInput' in js and 'function updateParsedDatetime' in js

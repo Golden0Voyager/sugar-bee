@@ -5381,72 +5381,143 @@
         }
     }
 
-    let recognition;
-    let isRecognizing = false; 
+    // ========== 语音录入：本地录音 → 封 WAV → /api/chat/speech_to_text（蚂蚁百灵 ASR）→ 文字回填 ==========
+    // 不再用浏览器 Web Speech API：Chrome 的语音识别要把录音传给 Google 服务器，国内网络不可用；
+    // 自建后端后，Chrome/Edge/Safari 都能用。录音采 PCM 封 WAV（上游只收 wav/mp3、≤30 秒）；
+    // getUserMedia 仅在 HTTPS/本机地址下可用，非安全上下文提前拦截并解释。
+    let mediaStream = null;
+    let audioContext = null;
+    let processorNode = null;
+    let pcmChunks = [];
+    let recordSampleRate = 16000;
+    let recordTimer = null;
+    let isRecognizing = false;
+    const MAX_RECORD_MS = 30 * 1000;
     const speechBtn = document.getElementById('speechBtn');
     const aiInput = document.getElementById('aiInput');
 
-    function toggleSpeechRecognition() {
-        if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
-            alert('抱歉，您的浏览器不支持语音识别功能。请尝试使用 Chrome 桌面版或 Safari 移动版。');
-            return;
-        }
-
-        if (isRecognizing) {
-            recognition.stop();
-            return;
-        }
-
-        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-        recognition = new SpeechRecognition();
-        
-        recognition.continuous = true; 
-        recognition.interimResults = true; 
-        recognition.lang = 'zh-CN'; 
-
-        recognition.onstart = function() {
-            isRecognizing = true;
-            speechBtn.classList.add('active', 'beat-animation');
+    function setSpeechBtnState(mode) {
+        // mode: 'idle' 麦克风 | 'recording' 停止（红色律动）| 'busy' 上传中
+        isRecognizing = mode === 'recording';
+        speechBtn.classList.toggle('active', mode === 'recording');
+        speechBtn.classList.toggle('beat-animation', mode === 'recording');
+        if (mode === 'recording') {
             speechBtn.innerHTML = '<i class="bi bi-stop-circle-fill"></i>';
-        };
-
-        recognition.onresult = function(event) {
-            let finalTranscript = '';
-            for (let i = event.resultIndex; i < event.results.length; ++i) {
-                if (event.results[i].isFinal) {
-                    finalTranscript += event.results[i][0].transcript;
-                }
-            }
-            
-            if (finalTranscript) {
-                if (aiInput.value && !aiInput.value.endsWith(' ')) {
-                    aiInput.value += ' ';
-                }
-                aiInput.value += finalTranscript;
-            }
-        };
-
-        recognition.onerror = function(event) {
-            console.error('语音识别错误:', event.error);
-            if (event.error === 'not-allowed') {
-                alert('请授权浏览器访问麦克风。');
-            }
-        };
-
-        recognition.onend = function() {
-            isRecognizing = false;
-            speechBtn.classList.remove('active', 'beat-animation');
+        } else if (mode === 'busy') {
+            speechBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+        } else {
             speechBtn.innerHTML = '<i class="bi bi-mic-fill"></i>';
-        };
+        }
+    }
 
-        recognition.start();
+    async function toggleSpeechRecognition() {
+        if (isRecognizing) {
+            await stopRecordingAndRecognize(true);
+            return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            showToast('当前环境不支持录音：需要 HTTPS 或本机地址（localhost）。手机上请等应用上了 HTTPS 后再用', 'warning');
+            return;
+        }
+        try {
+            mediaStream = await navigator.mediaDevices.getUserMedia({
+                audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }
+            });
+        } catch (e) {
+            showToast('麦克风不可用：请授权浏览器访问麦克风后重试', 'warning');
+            return;
+        }
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        recordSampleRate = audioContext.sampleRate;
+        pcmChunks = [];
+        const source = audioContext.createMediaStreamSource(mediaStream);
+        processorNode = audioContext.createScriptProcessor(4096, 1, 1);
+        processorNode.onaudioprocess = (ev) => {
+            pcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+        };
+        source.connect(processorNode);
+        processorNode.connect(audioContext.destination);
+        setSpeechBtnState('recording');
+        // 上游限制 30 秒：到点自动停止并识别
+        recordTimer = setTimeout(() => {
+            if (isRecognizing) {
+                stopRecordingAndRecognize(true);
+                showToast('已达 30 秒录音上限，自动开始识别', 'info');
+            }
+        }, MAX_RECORD_MS);
     }
-    
+
+    function encodeWav(chunks, sampleRate) {
+        // 16bit PCM 单声道 WAV：上游只收 wav/mp3，MediaRecorder 产出的 webm/mp4 不被支持，
+        // 所以直接在浏览器里采 PCM 自己封 WAV，不需要转码依赖
+        const length = chunks.reduce((n, c) => n + c.length, 0);
+        const view = new DataView(new ArrayBuffer(44 + length * 2));
+        const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+        writeStr(0, 'RIFF'); view.setUint32(4, 36 + length * 2, true); writeStr(8, 'WAVE');
+        writeStr(12, 'fmt '); view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+        view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+        writeStr(36, 'data'); view.setUint32(40, length * 2, true);
+        let off = 44;
+        for (const chunk of chunks) {
+            for (let i = 0; i < chunk.length; i++, off += 2) {
+                const s = Math.max(-1, Math.min(1, chunk[i]));
+                view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+            }
+        }
+        return new Blob([view], { type: 'audio/wav' });
+    }
+
+    function teardownRecording() {
+        if (recordTimer) { clearTimeout(recordTimer); recordTimer = null; }
+        if (processorNode) { processorNode.disconnect(); processorNode = null; }
+        if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+        if (audioContext) { const ctx = audioContext; audioContext = null; ctx.close().catch(() => {}); }
+    }
+
+    async function stopRecordingAndRecognize(andRecognize) {
+        if (recordTimer) { clearTimeout(recordTimer); recordTimer = null; }
+        setSpeechBtnState('idle');
+        const chunks = pcmChunks; pcmChunks = [];
+        const sampleRate = recordSampleRate;
+        teardownRecording();
+        if (!andRecognize || !chunks.length) return;
+
+        const durationSec = chunks.reduce((n, c) => n + c.length, 0) / sampleRate;
+        if (durationSec < 0.6) {
+            showToast('录音太短，没有听到说话；按住想说的话说完再点停止', 'warning');
+            return;
+        }
+
+        const fd = new FormData();
+        fd.append('audio', encodeWav(chunks, sampleRate), 'recording.wav');
+        setSpeechBtnState('busy');
+        try {
+            const res = await fetch('/api/chat/speech_to_text', { method: 'POST', body: fd });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.status !== 'success') {
+                showToast(data.message || '语音识别失败，请重试或改用键盘输入', 'danger');
+                return;
+            }
+            const text = (data.data && data.data.text) || '';
+            if (!text) {
+                showToast('没有识别到内容，请靠近一点再试一次', 'warning');
+                return;
+            }
+            if (aiInput.value && !aiInput.value.endsWith(' ')) {
+                aiInput.value += ' ';
+            }
+            aiInput.value += text;
+            showToast('已识别并填入输入框，请检查内容后点击「识别」保存', 'success');
+        } catch (e) {
+            showToast('语音识别请求失败，请检查网络后重试', 'danger');
+        } finally {
+            setSpeechBtnState('idle');
+        }
+    }
+
     document.getElementById('speechBtn').onclick = toggleSpeechRecognition;
-    // 不支持语音识别时隐藏按钮
-    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
-        document.getElementById('speechBtn').classList.add('d-none');
-    }
 
     // ========== 编辑功能 ========== 
     let editModal;

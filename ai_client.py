@@ -266,3 +266,51 @@ def call_chat_stream(messages):
             print(f"⚠ {config['name']} {model} 未返回任何内容,继续降级")
 
     raise last_error if last_error else Exception("未配置聊天 AI 服务,请设置任一 AI 供应商的 API Key")
+
+
+# ========== 语音识别（蚂蚁百灵 Ant Ling ASR） ==========
+
+def call_speech_to_text(wav_bytes, filename='recording.wav', language='zh'):
+    """把 WAV 音频交给蚂蚁百灵 ASR（OpenAI 兼容 audio/transcriptions 协议），返回识别文本。
+
+    上游限制：仅支持 wav/mp3，单文件 ≤10MB、时长 ≤30 秒（前端与路由层先卡，这里不再重复校验）。
+    未配置 ANTLING_API_KEY 或上游失败时返回 None 并打印原因，由路由层转成用户可读的提示。
+    """
+    api_key = getattr(settings, 'ANTLING_API_KEY', '')
+    if not api_key:
+        print('[ASR] 未配置 ANTLING_API_KEY，跳过语音识别')
+        return None
+    base_url = getattr(settings, 'ANTLING_BASE_URL', 'https://api.ant-ling.com')
+    model = getattr(settings, 'ANTLING_ASR_MODEL', 'Ming-3.0-asr-tiny')
+    url = f'{base_url}/v1/audio/transcriptions'
+    files = {'file': (filename, wav_bytes, 'audio/wav')}
+    data = {'model': model, 'response_format': 'json'}
+    if language:
+        data['language'] = language
+    try:
+        resp = httpx.post(
+            url,
+            headers={'Authorization': f'Bearer {api_key}'},
+            files=files,
+            data=data,
+            timeout=30.0,
+        )
+    except Exception as e:
+        print(f'[ASR] 请求失败: {str(e)[:120]}')
+        return None
+
+    if resp.status_code == 401:
+        print('[ASR] 鉴权失败（401）：ANTLING_API_KEY 不正确或已过期')
+        return None
+    if resp.status_code != 200:
+        print(f'[ASR] 上游返回 {resp.status_code}: {resp.text[:200]}')
+        return None
+    try:
+        text = (resp.json().get('text') or '').strip()
+    except ValueError:
+        print('[ASR] 上游返回了非 JSON 响应')
+        return None
+    if not text:
+        print('[ASR] 上游返回了空文本（可能没有听到说话）')
+        return None
+    return text
