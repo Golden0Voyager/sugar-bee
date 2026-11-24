@@ -90,6 +90,8 @@ class TestFrontendWiring:
         with open(os.path.join('static', 'js', 'app.js'), encoding='utf-8') as fh:
             js = fh.read()
         assert 'id="glucoseInputTime"' in js               # 快速录入弹窗有测量时间栏
+        assert 'id="glucoseInputDate"' in js               # 快速录入弹窗有日期栏（可补记过去的日子）
+        assert '>血糖值</label>' in js                      # 数值输入框有明确标签，老人不用猜空框是填什么
         assert "ad_hoc: isAdhoc" in js and "upsert: !isAdhoc" in js
         assert "type: label || ''" in js and "isAdhoc ? '临时'" in js
         assert 'function previewDatetimeInput' in js and 'function updateParsedDatetime' in js

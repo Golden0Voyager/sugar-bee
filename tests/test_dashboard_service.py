@@ -652,4 +652,5 @@ class TestDashboardCompliance:
         from services.dashboard_service import get_dashboard_stats
         mock_db = MagicMock(); mock_db.cursor.return_value = mock_c
         result = get_dashboard_stats(mock_db, user_id=1)
-        assert result['compliance'] == 0
+        # 空数据时是 None（前端显示「暂无数据」），不再是伪装成真实结果的 0%
+        assert result['compliance'] is None

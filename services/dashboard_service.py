@@ -228,7 +228,8 @@ def get_dashboard_stats(db, user_id, slots=None):
         recent_glucose = c.fetchall()
     total_glucose = len(recent_glucose)
     ok_count = sum(1 for row in recent_glucose if settings.check_glucose_compliance(row[0], row[1] or '')['is_compliant'])
-    compliance = int(ok_count / total_glucose * 100) if total_glucose > 0 else 0
+    # 空数据返回 None（而非 0%）：前端把「无数据」显示成「达标率 0%」会让老人以为控制变差了
+    compliance = int(ok_count / total_glucose * 100) if total_glucose > 0 else None
 
     # === 7. 今日概览 ===
     # 槽位由调用方传入（app.py 从用户档案解析）；测试/未传时用默认 7 个。
@@ -490,13 +491,21 @@ def get_dashboard_stats(db, user_id, slots=None):
             latest_analysis['score_label'] = '需关注'
         days_val = latest_analysis.get('days') or 7
         latest_analysis['days_label'] = f'近{days_val}天'
+        # 分析是否过期：生成日期距今超过 7 天时前端要降调呈现（避免旧分析配着空数据看起来像故障）
+        try:
+            _ad = str(latest_analysis.get('analysis_date') or '')[:10]
+            latest_analysis['is_stale'] = bool(_ad) and (
+                datetime.date.fromisoformat(_ad) <= (app_now() - datetime.timedelta(days=7)).date())
+        except (ValueError, TypeError):
+            latest_analysis['is_stale'] = False
 
     return {
         'total_records': total_records,
         'today_str': today_str,
         'user': user_config,
         'compliance': compliance,
-        'compliance_badge': settings.get_badge_for_rate(compliance),
+        # None 时徽章仍需可序列化；前端只在 measured>0 且 compliance 非 None 时展示
+        'compliance_badge': settings.get_badge_for_rate(compliance if compliance is not None else 0),
         'today_compliance': today_compliance,
         'today_compliance_badge': settings.get_badge_for_rate(today_compliance) if today_compliance is not None else None,
         'glucose_targets': settings.GLUCOSE_TARGETS,

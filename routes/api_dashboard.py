@@ -96,7 +96,7 @@ def api_health_stats():
             result = settings.check_glucose_compliance(r['value'], r['type'])
             if result['is_compliant']:
                 ok_count += 1
-        compliance = int(ok_count / total_g * 100) if total_g > 0 else 0
+        compliance = int(ok_count / total_g * 100) if total_g > 0 else None  # 无数据 = None，前端显示「暂无数据」
 
         # 运动统计
         c.execute("""

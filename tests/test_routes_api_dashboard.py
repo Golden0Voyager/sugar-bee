@@ -354,7 +354,7 @@ class TestHealthStatsCompliance:
             result = client_authenticated.get('/api/health_stats')
             assert result.status_code == 200
             data = result.json
-            assert data['glucose']['compliance'] == 0
+            assert data['glucose']['compliance'] is None  # 无数据 = None，前端显示「暂无数据」
 
 
 class TestHealthStatsFullPath:

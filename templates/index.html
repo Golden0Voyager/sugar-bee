@@ -181,35 +181,44 @@
                                   oninput="autoResizeTextarea(this)"></textarea>
                     </div>
 
-                    <!-- Action Buttons -->
+                    <!-- Action Buttons：圆钮下方带文字标签，老人不用猜图标 -->
                     <div class="d-flex gap-2">
                         <!-- Image Upload Button -->
-                        <label class="btn btn-light rounded-circle d-flex align-items-center justify-content-center"
-                               for="imageUpload"
-                               title="上传图片（可多选）"
-                               style="width: 48px; height: 48px; cursor: pointer;">
-                            <i class="bi bi-image text-primary" style="font-size: 1.2rem;"></i>
-                            <input type="file" id="imageUpload" accept="image/*" multiple class="d-none" onchange="previewImage(this)">
-                        </label>
+                        <div class="d-flex flex-column align-items-center">
+                            <label class="btn btn-light rounded-circle d-flex align-items-center justify-content-center"
+                                   for="imageUpload"
+                                   title="上传图片（可多选）"
+                                   style="width: 48px; height: 48px; cursor: pointer;">
+                                <i class="bi bi-image text-primary" style="font-size: 1.2rem;"></i>
+                                <input type="file" id="imageUpload" accept="image/*" multiple class="d-none" onchange="previewImage(this)">
+                            </label>
+                            <small class="text-muted" style="font-size: 0.7rem;">拍照</small>
+                        </div>
 
                         <!-- Voice Input Button -->
-                        <button class="btn btn-light rounded-circle d-flex align-items-center justify-content-center"
-                                type="button"
-                                id="speechBtn"
-                                title="语音输入"
-                                style="width: 48px; height: 48px;">
-                            <i class="bi bi-mic-fill text-success" style="font-size: 1.2rem;"></i>
-                        </button>
+                        <div class="d-flex flex-column align-items-center">
+                            <button class="btn btn-light rounded-circle d-flex align-items-center justify-content-center"
+                                    type="button"
+                                    id="speechBtn"
+                                    title="语音输入"
+                                    style="width: 48px; height: 48px;">
+                                <i class="bi bi-mic-fill text-success" style="font-size: 1.2rem;"></i>
+                            </button>
+                            <small class="text-muted" style="font-size: 0.7rem;">语音</small>
+                        </div>
 
                         <!-- Submit/Analyze Button -->
-                        <button type="button" class="btn btn-primary rounded-circle d-flex align-items-center justify-content-center"
-                                onclick="analyzeText()"
-                                id="analyzeBtn"
-                                title="识别并添加"
-                                style="width: 48px; height: 48px;">
-                            <i class="bi bi-send-fill" id="btnIcon" style="font-size: 1.2rem;"></i>
-                            <div class="spinner-border spinner-border-sm d-none" id="btnSpinner" role="status" style="width: 1.2rem; height: 1.2rem;"></div>
-                        </button>
+                        <div class="d-flex flex-column align-items-center">
+                            <button type="button" class="btn btn-primary rounded-circle d-flex align-items-center justify-content-center"
+                                    onclick="analyzeText()"
+                                    id="analyzeBtn"
+                                    title="识别并添加"
+                                    style="width: 48px; height: 48px;">
+                                <i class="bi bi-send-fill" id="btnIcon" style="font-size: 1.2rem;"></i>
+                                <div class="spinner-border spinner-border-sm d-none" id="btnSpinner" role="status" style="width: 1.2rem; height: 1.2rem;"></div>
+                            </button>
+                            <small class="text-muted" style="font-size: 0.7rem;">识别</small>
+                        </div>
                     </div>
                 </div>
 
@@ -280,7 +289,9 @@
             {% endif %}
 
             {% if 'glucose' in active_modules %}
-            <div class="today-glucose-timeline mb-3">
+                <!-- 今日一句话结论：老人最关心的「今天血糖怎么样」，实测后自动更新 -->
+                <div id="overviewConclusion" class="d-none small mb-2" style="font-size: 0.95rem;"></div>
+                <div class="today-glucose-timeline mb-3">
                 <div class="d-flex justify-content-between gap-3 glucose-slots-row">
                     {% for slot in stats.today_overview %}
                     <div class="text-center glucose-slot slot-{{ slot.status }}"
@@ -315,7 +326,10 @@
                 </div>
                 <!-- 不在固定时间点测的（突发、不舒服随手测）：单独记一笔，不影响上面的槽位 -->
                 <div class="text-end mt-1">
-                    <a href="#" class="small text-decoration-none" onclick="openGlucoseInput('_adhoc'); return false;" title="在任意时间记一条血糖，不占用固定时间点">＋ 其他时间测了？记一笔</a>
+                    <a href="#" class="text-decoration-none d-inline-flex align-items-center px-3 py-2 rounded-pill"
+                       onclick="openGlucoseInput('_adhoc'); return false;"
+                       style="background: rgba(139,92,246,0.08); color: var(--md-primary, #7C3AED); font-size: 0.875rem; min-height: 40px;"
+                       title="在任意时间记一条血糖，不影响上面的固定时间点">＋ 其他时间测了？记一笔</a>
                 </div>
                 <!-- 进度条：每个slot对应一个等宽分段 -->
                 <div class="today-progress" style="margin-top: 15px;">
@@ -771,7 +785,7 @@
                 <div class="tab-pane fade {% if first_active.module == 'glucose' %}show active{% endif %}" id="glucose-stats" role="tabpanel">
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <h6 class="mb-0 text-primary fw-bold"><i class="bi bi-droplet-fill me-2"></i>血糖监测（近7天）</h6>
-                        <span class="badge bg-primary-subtle text-primary">近7天达标率 {{ stats.compliance }}%</span>
+                        {% if stats.compliance is not none %}<span class="badge bg-primary-subtle text-primary">近7天达标率 {{ stats.compliance }}%</span>{% else %}<span class="badge bg-secondary-subtle text-secondary">近7天暂无血糖数据</span>{% endif %}
                     </div>
                     <div class="row g-2">
                         <div class="col-6 col-md-3">
@@ -1113,14 +1127,17 @@
                             <div class="d-flex align-items-center gap-2">
                                 <div class="text-center" style="min-width: 56px;">
                                     <div class="fs-1 fw-bold lh-1">{{ stats.latest_analysis.health_score if stats.latest_analysis.health_score is not none else '—' }}</div>
-                                    <small style="opacity: 0.8; font-size: 0.7rem;">{{ stats.latest_analysis.score_label }}</small>
+                                    <small style="opacity: 0.8; font-size: 0.8rem;">{{ stats.latest_analysis.score_label }}</small>
                                 </div>
                                 <div class="ms-1">
                                     <div class="d-flex align-items-center gap-2">
                                         <h6 class="mb-0">综合健康分析</h6>
-                                        <span class="badge rounded-pill" style="background: rgba(255,255,255,0.2); font-size: 0.75rem;">{{ stats.latest_analysis.days_label }}</span>
+                                        <span class="badge rounded-pill" style="background: rgba(255,255,255,0.2); font-size: 0.8125rem;">{{ stats.latest_analysis.days_label }}</span>
                                     </div>
-                                    <small style="opacity: 0.75; font-size: 0.75rem;">{{ stats.latest_analysis.analysis_date }} 生成</small>
+                                    <small style="opacity: 0.75; font-size: 0.8125rem;">{{ stats.latest_analysis.analysis_date }} 生成</small>
+                                    {% if stats.latest_analysis.is_stale %}
+                                    <small class="d-block mt-1" style="opacity: 0.92; font-size: 0.8125rem;"><i class="bi bi-clock-history me-1"></i>最近没有新数据，这是基于当时记录的分析</small>
+                                    {% endif %}
                                     <div class="small mt-1" style="opacity: 0.95; line-height: 1.4;">{{ stats.latest_analysis.glucose_summary }}</div>
                                 </div>
                             </div>
@@ -1929,19 +1946,19 @@
                         {% if 'glucose' in active_modules %}
                         <hr class="my-4">
                         <h6 class="fw-bold"><i class="bi bi-clock-history me-1"></i>血糖测量时间点</h6>
-                        <p class="text-muted small mb-2">按你的生活节律设定每天固定测血糖的时间。首页卡片、AI 预测和语音/文字记录的默认时间都按这张表走；临时在其他时间测的，记录时填实际时间即可，不会被改到这里。类别决定用哪个达标标准，不能自造。</p>
-                        <div id="glucoseSlotEditor" class="mb-2"><div class="text-muted small">加载中…</div></div>
-                        <div class="d-flex flex-wrap gap-2">
-                            <button type="button" class="btn btn-sm btn-outline-primary" onclick="addSlotRow()">
+                        <p class="text-muted small mb-2">按你的作息设定每天测血糖的时间点；首页卡片、AI 预测和语音/文字录入的默认时间都按这张表走。临时测的用首页「其他时间记一笔」，不会被改到这里。类别决定用哪套达标标准，只能选、不能自造。</p>
+                        <div class="d-flex flex-wrap gap-2 mb-2">
+                            <button type="button" class="btn btn-outline-primary py-2" onclick="addSlotRow()">
                                 <i class="bi bi-plus-lg me-1"></i>添加时间点
                             </button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetSlotEditor()">
+                            <button type="button" class="btn btn-outline-secondary py-2" onclick="resetSlotEditor()">
                                 <i class="bi bi-arrow-counterclockwise me-1"></i>恢复默认
                             </button>
-                            <button type="button" class="btn btn-sm btn-primary ms-auto" id="saveSlotsBtn" onclick="saveGlucoseSlots()">
+                            <button type="button" class="btn btn-primary py-2 ms-auto" id="saveSlotsBtn" onclick="saveGlucoseSlots()">
                                 <i class="bi bi-check-lg me-1"></i>保存时间点
                             </button>
                         </div>
+                        <div id="glucoseSlotEditor" class="mb-2"><div class="text-muted small">加载中…</div></div>
                         {% endif %}
 
                         <div class="mt-4 pt-3 border-top">
@@ -2659,6 +2676,7 @@ window.__BOOT__ = {
     userEmojiMap: {{ user_emoji_map|tojson }},
     todayStr: {{ stats.today_str|tojson }},
     slotPredictions: {{ slot_predictions|tojson }},
+    todayOverview: {{ stats.today_overview|tojson }},
     glucoseSlots: {{ glucose_slots|tojson }},
     todayExercises: {{ stats.today_exercises|tojson }},
     todayBps: {{ stats.today_bps|tojson }},

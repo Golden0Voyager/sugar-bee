@@ -678,7 +678,7 @@ class TestDashboardStats:
         mock_db.cursor.return_value = mock_c
 
         result = get_dashboard_stats(mock_db, user_id=1)
-        assert result['compliance'] == 0
+        assert result['compliance'] is None  # 无数据 = None，前端显示「暂无数据」
 
     @patch('services.dashboard_service.UserManager')
     @patch('services.dashboard_service.settings')
