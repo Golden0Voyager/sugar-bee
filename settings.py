@@ -2,7 +2,13 @@
 import datetime
 import os
 
+from dotenv import load_dotenv
+
 from utils.timezone import now as app_now
+
+# 注意：app.py 是先 import settings、后执行自己的 load_dotenv(override=True)，
+# 所以这里必须先加载一次 .env（不覆盖已有环境变量），模块级的 os.getenv 才能读到值
+load_dotenv()
 
 CONFIG_FILE = "user_config.json"
 
