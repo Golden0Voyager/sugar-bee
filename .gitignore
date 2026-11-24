@@ -83,3 +83,6 @@ static/shortcuts/
 
 # superpowers 技能产物(brainstorming 草稿/state)
 .superpowers/
+
+# 本地留存的旧服务器存档（占空间大、无构建价值，不入库）
+archive_20261029/
