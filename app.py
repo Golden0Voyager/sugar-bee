@@ -267,8 +267,10 @@ def index():
         # 3. 获取当前用户启用的功能模块（空/None 视为全部启用）
         user = user_manager.get_user(current_user_id)
         enabled_modules = (user.get('enabled_modules') if user else None) or branding.ALL_MODULES
-        # 该用户的血糖测量作息表（没自定义过 = 默认 7 个槽位）
+        # 该用户的血糖测量作息表（没自定义过 = 默认 6 个槽位）
         user_slots = glucose_slots.slots_from_user(user)
+        # 动态血糖仪开关（开=槽位血糖由导入的 CGM 清单自动回填，不再提醒手动录入）
+        cgm_enabled = bool(user.get('cgm_enabled')) if user else False
 
         # 血糖预测只服务于血糖模块：没开血糖的用户连后台线程都不启动，
         # 否则 AI 会给他凭空生成一条「空腹血糖」写进时间线。
@@ -327,7 +329,8 @@ def index():
                                user_emoji_map=settings.USER_EMOJI_MAP,
                                slot_predictions=slot_predictions,
                                glucose_slots=user_slots,
-                               glucose_slot_defaults=glucose_slots.default_slots())
+                               glucose_slot_defaults=glucose_slots.default_slots(),
+                               cgm_enabled=cgm_enabled)
     except Exception as e:
         traceback.print_exc()
         return f"Error loading index: {e}", 500

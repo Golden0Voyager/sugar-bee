@@ -173,6 +173,21 @@ def update_user_slots():
         traceback.print_exc()
         return api_error(str(e), status_code=500)
 
+@bp_user.route('/api/user/cgm', methods=['POST'])
+@login_required
+def update_cgm_enabled():
+    """「是否佩戴动态血糖仪」开关：开=槽位血糖由导入的 CGM 清单自动回填、不再提醒手动录入；
+    关=恢复每日提醒录入。只改这一个开关，预测/导入等其他功能不受影响。"""
+    try:
+        payload = request.json or {}
+        enabled = bool(payload.get('enabled'))
+        user_manager.set_cgm_enabled(user_manager.get_current_user_id(), enabled)
+        return api_success(data={'cgm_enabled': 1 if enabled else 0},
+                           message='已开启动态血糖仪模式' if enabled else '已关闭动态血糖仪模式')
+    except Exception as e:
+        traceback.print_exc()
+        return api_error(str(e), status_code=500)
+
 @bp_user.route('/api/user/branding', methods=['GET'])
 @login_required
 def get_user_branding():

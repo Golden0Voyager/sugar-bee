@@ -8,6 +8,8 @@
     const ACTIVE_MODULES = new Set(B.activeModules);
     // 是否管理员（后端按 SUGAR_BEE_ADMIN_USERS 判定）：切换用户等调试入口只对管理员开放
     const IS_ADMIN = B.isAdmin;
+    // 动态血糖仪开关：开=槽位血糖由导入的 CGM 清单自动回填，未测不再标红催录入
+    const CGM_ENABLED = !!B.cgmEnabled;
     // 所有健康趋势图共用一套视觉语言；医学阈值和数据筛选仍在各图表内维护。
     const IS_MOBILE = window.innerWidth <= 480;
     const CHART_FONT_FAMILY = "'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
@@ -726,7 +728,11 @@
         } else if (slots.some(s => s.status === 'predicted')) {
             cHtml = '✦ 已生成今天的 AI 预测；实测后会自动比对并更新';
         } else {
-            cHtml = isToday ? '今天还没有血糖记录，长按上面的格子即可录入' : '这一天没有血糖记录';
+            cHtml = isToday
+                ? (CGM_ENABLED
+                    ? '今天还没有血糖数据；会从导入的 CGM 自动回填，也可长按上面的格子手动录入'
+                    : '今天还没有血糖记录，长按上面的格子即可录入')
+                : '这一天没有血糖记录';
         }
         conclusionEl.innerHTML = cHtml;
         conclusionEl.classList.remove('d-none');
@@ -799,7 +805,14 @@
             const futurePending = pending - missedCount;
             let footLeft = `<div class="overview-status"><div class="status-inner"><div class="status-label">实测</div><div class="status-count"><span class="count-measured">${data.completion.measured}</span></div></div>`;
             if (data.completion.predicted > 0) footLeft += `<span class="status-badge" style="background:rgba(6,182,212,0.12);color:#0891B2;">✦ 预测 ${data.completion.predicted}</span>`;
-            if (missedCount > 0) footLeft += `<span class="status-badge" style="background:rgba(239,83,80,0.10);color:#EF5350;">未测 ${missedCount}</span>`;
+            if (missedCount > 0) {
+                if (CGM_ENABLED) {
+                    // 佩戴动态血糖仪：缺的不是「没测」，是等下一次 CGM 导入回填
+                    footLeft += `<span class="status-badge" style="background:rgba(0,0,0,0.06);color:#6c757d;">⌛ 待 CGM 回填 ${missedCount}</span>`;
+                } else {
+                    footLeft += `<span class="status-badge" style="background:rgba(239,83,80,0.10);color:#EF5350;">未测 ${missedCount}</span>`;
+                }
+            }
             if (futurePending > 0) footLeft += `<span class="status-badge" style="background:rgba(0,0,0,0.06);color:#6c757d;">待测 ${futurePending}</span>`;
             footLeft += `</div>`;
 
@@ -9009,6 +9022,31 @@
         initElderlyMode();
         // 首屏结论行：boot 数据里已有今日槽位，直接渲染（后续刷新走 renderOverview）
         renderOverviewConclusion(B.todayOverview, true);
+        // 动态血糖仪开关：即存即刷新（与槽位编辑器同一模式）
+        const cgmToggle = document.getElementById('cgmToggleSwitch');
+        if (cgmToggle) {
+            cgmToggle.checked = CGM_ENABLED;
+            cgmToggle.addEventListener('change', async () => {
+                try {
+                    const res = await fetch('/api/user/cgm', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ enabled: cgmToggle.checked })
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok || data.status !== 'success') {
+                        showToast(data.message || '保存失败，请重试', 'danger');
+                        cgmToggle.checked = !cgmToggle.checked;
+                        return;
+                    }
+                    showToast(cgmToggle.checked ? '已开启动态血糖仪模式：血糖数据将从 CGM 导入自动回填' : '已关闭：恢复每日提醒录入', 'success');
+                    setTimeout(() => window.location.reload(), 600);
+                } catch (e) {
+                    showToast('保存失败，请重试', 'danger');
+                    cgmToggle.checked = !cgmToggle.checked;
+                }
+            });
+        }
         await loadCurrentUser();
         // 未完成初始化（没有自定义应用名）时弹出引导
         maybeShowOnboarding();

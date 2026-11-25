@@ -287,8 +287,15 @@
             {% endif %}
 
             {% if 'glucose' in active_modules %}
-                <!-- 今日一句话结论：老人最关心的「今天血糖怎么样」，实测后自动更新 -->
-                <div id="overviewConclusion" class="d-none small mb-2" style="font-size: 0.95rem;"></div>
+                <!-- 今日一句话结论（左）+ 动态血糖仪开关（右）：佩戴时血糖由导入清单自动回填，不再催手动录入 -->
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                    <div id="overviewConclusion" class="d-none small" style="font-size: 0.95rem;"></div>
+                    <div class="form-check form-switch d-flex align-items-center gap-1 mb-0 flex-shrink-0"
+                         title="开启后，血糖数据由导入的 CGM 清单自动回填到上面的格子，不再提醒手动录入；关闭则恢复每日提醒">
+                        <input class="form-check-input" type="checkbox" role="switch" id="cgmToggleSwitch" style="cursor: pointer; width: 2.2rem;">
+                        <label class="form-check-label small text-muted" for="cgmToggleSwitch" style="white-space: nowrap;">动态血糖仪</label>
+                    </div>
+                </div>
                 <div class="today-glucose-timeline mb-3">
                 <div class="d-flex justify-content-between gap-3 glucose-slots-row">
                     {% for slot in stats.today_overview %}
@@ -2677,6 +2684,7 @@ window.__BOOT__ = {
     todayOverview: {{ stats.today_overview|tojson }},
     glucoseSlots: {{ glucose_slots|tojson }},
     glucoseSlotDefaults: {{ glucose_slot_defaults|tojson }},
+    cgmEnabled: {{ cgm_enabled|tojson }},
     todayExercises: {{ stats.today_exercises|tojson }},
     todayBps: {{ stats.today_bps|tojson }},
     todayWeights: {{ stats.today_weights|tojson }},

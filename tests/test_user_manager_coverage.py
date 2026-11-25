@@ -50,7 +50,8 @@ def real_um():
             target_weight REAL, birth_month INTEGER, birth_day INTEGER,
             app_name TEXT, app_emoji TEXT, app_tagline TEXT, persona TEXT,
             garmin_sync_days INTEGER DEFAULT 30,
-            glucose_slots TEXT
+            glucose_slots TEXT,
+        cgm_enabled INTEGER DEFAULT 0
         )
     ''')
     c.execute("INSERT INTO app_users (username, display_name) VALUES ('test', 'Test')")

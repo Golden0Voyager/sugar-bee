@@ -822,6 +822,10 @@ def _init_db_postgres():
         with contextlib.suppress(Exception):
             c.execute('ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS glucose_slots TEXT')
 
+        # 动态血糖仪开关（1=开：槽位血糖由导入的 CGM 清单自动回填，不再提醒手动录入）
+        with contextlib.suppress(Exception):
+            c.execute('ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS cgm_enabled INTEGER DEFAULT 0')
+
         # 体成分字段:对已存在的线上库补列(CREATE TABLE IF NOT EXISTS 对老库无效)
         for col_name, col_type in [
             ("body_fat_rate", "DOUBLE PRECISION"),
@@ -1147,6 +1151,10 @@ def _init_db_sqlite():
         # 用户档案表迁移：血糖测量作息表（JSON 数组，空 = 默认 6 个槽位）
         with contextlib.suppress(sqlite3.OperationalError):
             c.execute("ALTER TABLE user_profiles ADD COLUMN glucose_slots TEXT")
+
+        # 用户档案表迁移：动态血糖仪开关（默认关闭）
+        with contextlib.suppress(sqlite3.OperationalError):
+            c.execute("ALTER TABLE user_profiles ADD COLUMN cgm_enabled INTEGER DEFAULT 0")
 
         # 用户表迁移
         with contextlib.suppress(sqlite3.OperationalError):

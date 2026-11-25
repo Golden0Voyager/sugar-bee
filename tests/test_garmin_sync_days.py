@@ -46,6 +46,7 @@ def _make_um():
             persona TEXT,
             garmin_sync_days INTEGER DEFAULT 30,
             glucose_slots TEXT,
+            cgm_enabled INTEGER DEFAULT 0,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
