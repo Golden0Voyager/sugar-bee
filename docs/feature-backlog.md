@@ -10,7 +10,7 @@
 
 **落地情况**：
 
-- 槽位唯一来源 `glucose_slots.py`：每用户存 `user_profiles.glucose_slots`（JSON 数组，空/坏 = 默认 7 个）；槽位 = {key, type, name, time, icon, emoji, predict, aliases}，类别只能从 `GLUCOSE_SLOT_TYPES` 标准词里选（决定达标标准），最多 12 个；
+- 槽位唯一来源 `glucose_slots.py`：每用户存 `user_profiles.glucose_slots`（JSON 数组，空/坏 = 默认 6 个，2026-11-25 运动后移出出厂默认）；槽位 = {key, type, name, time, icon, emoji, predict, aliases}，类别只能从 `GLUCOSE_SLOT_TYPES` 标准词里选（决定达标标准），最多 12 个；
 - 设置页编辑器（`userSettingsModal` 内「血糖测量时间点」）：增删改名称/类别/时刻/是否参与预测，保存走 `/api/user/slots` GET/POST，成功后整页刷新生效；
 - 首页卡片、日概览、预测落库时间、AI 提示词全部跟着用户槽位走（`services/` 与路由经 `slots=` 参数接收，不再硬编码 07:15）；槽位保存与显示按时刻升序，新增的自动插进时间线；
 - AI 识别时间规则：**用户明确说了时刻 → 原样保留；没说 → 才落槽位默认时刻**（`glucose_parser.py` 提示词第 1 条 + `test_parser_explicit_time.py` 锁住）；

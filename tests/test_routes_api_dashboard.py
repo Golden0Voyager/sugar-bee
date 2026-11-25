@@ -874,8 +874,12 @@ class TestDashboardDayOverviewSlotMatching:
 
     @pytest.mark.usefixtures("isolate_db")
     def test_day_overview_post_exercise(self, client_authenticated, app):
-        """L279: type='运动后' 于 08:45 -> post_exercise slot matched"""
+        """L279: type='运动后' 于 08:45 -> post_exercise slot matched。
+        运动后已移出出厂默认（2026-11-25）：先在编辑器加回运动后槽位再验证归槽逻辑"""
         with app.app_context():
+            client_authenticated.post('/api/user/slots', json={'slots': [
+                {'key': 'post_exercise', 'type': '运动后', 'name': '运动后', 'time': '08:45'},
+            ]})
             resp = client_authenticated.post('/add', json={
                 'value': 6.0, 'type': '运动后',
                 'timestamp': '2024-06-01 08:45:00', 'user_id': 1,
@@ -926,7 +930,7 @@ class TestDashboardDayOverviewSlotMatching:
         slots = {s['key']: s for s in overview_resp.json['overview']}
         # 所有槽位应为 pending（CGM 因时间无冒号被 continue 跳过）
         pending = {k: v for k, v in slots.items() if v['status'] == 'pending'}
-        assert len(pending) == 7, \
+        assert len(pending) == 6, \
             f"所有槽位应为 pending, 得到 {[(k, v['status']) for k, v in slots.items()]}"
 
 

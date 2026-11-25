@@ -818,7 +818,7 @@ def _init_db_postgres():
         with contextlib.suppress(Exception):
             c.execute('ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS garmin_sync_days INTEGER DEFAULT 30')
 
-        # 血糖测量作息表（JSON 数组，空 = 默认 7 个槽位）
+        # 血糖测量作息表（JSON 数组，空 = 默认 6 个槽位）
         with contextlib.suppress(Exception):
             c.execute('ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS glucose_slots TEXT')
 
@@ -1144,7 +1144,7 @@ def _init_db_sqlite():
         with contextlib.suppress(sqlite3.OperationalError):
             c.execute("ALTER TABLE user_profiles ADD COLUMN garmin_sync_days INTEGER DEFAULT 30")
 
-        # 用户档案表迁移：血糖测量作息表（JSON 数组，空 = 默认 7 个槽位）
+        # 用户档案表迁移：血糖测量作息表（JSON 数组，空 = 默认 6 个槽位）
         with contextlib.suppress(sqlite3.OperationalError):
             c.execute("ALTER TABLE user_profiles ADD COLUMN glucose_slots TEXT")
 

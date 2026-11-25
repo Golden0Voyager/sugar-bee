@@ -392,4 +392,4 @@ class TestPredictionRoutes:
 
             result = client_authenticated.get('/prediction_status')
             assert result.status_code == 200
-            assert len(result.json['slots']) == 7
+            assert len(result.json['slots']) == 6

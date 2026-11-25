@@ -83,7 +83,7 @@ def parse_glucose_input(text, history_context=None, images_data=None, mime_type=
     # 用户健康档案 (从配置中动态获取)
     user_profile = settings.get_ai_system_prompt(user_id)
 
-    # User Daily Routine Context：该用户的血糖测量作息表（没自定义过 = 默认 7 个槽位）
+    # User Daily Routine Context：该用户的血糖测量作息表（没自定义过 = 默认 6 个槽位）
     user_slots = glucose_slots.get_slots(user_id) if user_id else glucose_slots.default_slots()
     routine_str = glucose_slots.routine_line(user_slots)
     time_rules = glucose_slots.time_rules_text(user_slots)

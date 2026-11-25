@@ -2,7 +2,7 @@
 血糖测量作息表（槽位）—— 唯一来源。
 
 一个槽位 = {key, type, name, time, icon, emoji, predict, aliases}
-  key      稳定标识。默认 7 个固定不变；用户新增的用 c<8位hex>
+  key      稳定标识。默认 6 个固定不变；用户新增的用 c<8位hex>
   type     记录类型标签（records.type 的标准词）。达标范围、历史统计、槽位匹配
            都按它查，所以用户只能从 GLUCOSE_SLOT_TYPES 里选，不能自造
   name     显示名，用户可改
@@ -10,9 +10,10 @@
   predict  是否参与 AI 预测
   aliases  匹配记录类型时的同义词（如 晚饭前 / 晚餐前）
 
-存储：user_profiles.glucose_slots（JSON 数组）。空 / 缺 / 坏 = 默认 7 个。
-默认 7 个是按创始人父亲的实际作息定的；每个账号可改成自己的。
-改动只影响之后的预测与显示，历史记录一个字不动。
+存储：user_profiles.glucose_slots（JSON 数组）。空 / 缺 / 坏 = 默认 6 个。
+默认 6 个按创始人父亲的实际作息定（2026-11-25 运动后移出出厂默认：它只在运动
+的日子才有意义，运动后读数走「其他时间记一笔」/ CGM 自动覆盖；需要时编辑器可加回）。
+每个账号可改成自己的。改动只影响之后的预测与显示，历史记录一个字不动。
 
 消费方（都从这里读，不要再各写一份）：
   glucose_parser（提示词时间规则）、dashboard_service / api_dashboard（每日卡片）、
@@ -52,8 +53,6 @@ _TYPE_ICON = {
 DEFAULT_SLOTS = (
     {'key': 'fasting', 'type': '空腹', 'name': '空腹', 'time': '07:15',
      'icon': 'sunrise', 'emoji': '🌅', 'predict': True, 'aliases': ['早空腹']},
-    {'key': 'post_exercise', 'type': '运动后', 'name': '运动后', 'time': '08:45',
-     'icon': 'bicycle', 'emoji': '🏃', 'predict': True, 'aliases': ['早餐前']},
     {'key': 'post_breakfast', 'type': '早餐后2小时', 'name': '早餐后2h', 'time': '11:00',
      'icon': 'cup-hot', 'emoji': '☕', 'predict': True, 'aliases': ['早餐后']},
     {'key': 'post_lunch', 'type': '午餐后2小时', 'name': '午餐后2h', 'time': '14:30',
@@ -66,9 +65,17 @@ DEFAULT_SLOTS = (
      'icon': 'moon', 'emoji': '😴', 'predict': True, 'aliases': []},
 )
 
-# 默认同义词按类别索引：保存/读取时按类别恢复，避免自定义保存后丢失
-# 「早餐前→运动后」「晚餐前→晚饭前」这类历史变体标签的归槽能力
-DEFAULT_ALIASES_BY_TYPE = {s['type']: list(s['aliases']) for s in DEFAULT_SLOTS}
+# 类别 → 同义词：覆盖全部标准类别（含已移出出厂默认的运动后，
+# 用户重新加回时也能认「早餐前」这类历史变体）。保存/读取时按类别恢复
+TYPE_ALIASES = {
+    '空腹': ('早空腹',),
+    '运动后': ('早餐前',),
+    '早餐后2小时': ('早餐后',),
+    '午餐后2小时': ('午餐后',),
+    '晚饭前': ('晚餐前',),
+    '晚餐后2小时': ('晚餐后',),
+}
+DEFAULT_ALIASES_BY_TYPE = {s['type']: list(TYPE_ALIASES.get(s['type'], ())) for s in DEFAULT_SLOTS}
 
 # 餐食记录的默认时刻（不是血糖槽位，但提示词里要一起给模型）
 MEAL_TIME_RULES = (
@@ -100,7 +107,7 @@ _KEY_RE = re.compile(r'^[a-z][a-z0-9_]{0,31}$')
 # ---------- 读取 ----------
 
 def default_slots():
-    """默认 7 个槽位的深拷贝（调用方可以随意改）。"""
+    """默认 6 个槽位的深拷贝（调用方可以随意改）。"""
     return copy.deepcopy(list(DEFAULT_SLOTS))
 
 
@@ -211,13 +218,12 @@ def validate_slots(payload):
         seen_times[time_str] = name
         seen_types[slot_type] = name
         icon, emoji = _TYPE_ICON.get(slot_type, ('clock', '⏰'))
-        # 同义词按类别从出厂表恢复：用户保存过自定义作息表后，「早餐前→运动后」「晚餐前→晚饭前」
-        # 这类历史变体标签的归槽能力不能丢（兼容历史记录承诺）
+        # 同义词按类别恢复（含重新加回的运动后），兼容历史变体标签
         slots.append({
             'key': key, 'type': slot_type, 'name': name, 'time': time_str,
             'icon': icon, 'emoji': emoji,
             'predict': bool(item.get('predict', True)),
-            'aliases': list(DEFAULT_ALIASES_BY_TYPE.get(slot_type, [])),
+            'aliases': list(TYPE_ALIASES.get(slot_type, ())),
         })
     # 按时刻升序保存与展示：新增槽位固定追加在表尾会让卡片顺序错乱，统一按一天的时间线走
     slots.sort(key=lambda s: s['time'])

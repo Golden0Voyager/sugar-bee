@@ -328,7 +328,7 @@ class TestDashboardStatsExtended:
         result = get_dashboard_stats(mock_db, user_id=1)
         assert 'compliance' in result
         assert 'today_overview' in result
-        assert len(result['today_overview']) == 7
+        assert len(result['today_overview']) == 6
 
     @patch('services.dashboard_service.UserManager')
     @patch('services.dashboard_service.settings')

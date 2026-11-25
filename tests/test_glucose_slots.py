@@ -2,7 +2,7 @@
 glucose_slots.py（血糖测量作息表 / 槽位唯一来源）+ 保存接口 + 预测接线测试
 
 背景：7 个槽位曾散落在 8 处硬编码（后端 6、前端 2），用户改不了；现在收拢到这里，
-按用户存 user_profiles.glucose_slots（JSON），空 = 默认 7 个。
+按用户存 user_profiles.glucose_slots（JSON），空 = 默认 6 个。
 """
 import datetime
 import json
@@ -33,10 +33,12 @@ def _custom_payload():
 
 
 class TestDefaults:
-    def test_seven_default_slots_match_father_routine(self):
+    def test_six_default_slots_match_father_routine(self):
+        """2026-11-25 用户拍板：运动后移出出厂默认（只在运动日才有意义，读数走临时记一笔/CGM），
+        用户可在编辑器重新加回"""
         slots = default_slots()
         assert [(s['key'], s['time']) for s in slots] == [
-            ('fasting', '07:15'), ('post_exercise', '08:45'), ('post_breakfast', '11:00'),
+            ('fasting', '07:15'), ('post_breakfast', '11:00'),
             ('post_lunch', '14:30'), ('pre_dinner', '17:30'), ('post_dinner', '20:00'),
             ('bedtime', '22:00'),
         ]
@@ -46,7 +48,7 @@ class TestDefaults:
         a[0]['time'] = '23:59'
         a.append({'key': 'x'})
         assert default_slots()[0]['time'] == '07:15'
-        assert len(default_slots()) == 7
+        assert len(default_slots()) == 6
 
     # （原 test_default_matches_settings_daily_routine 已删：settings.DAILY_ROUTINE 死常量已清理，
     #  默认槽位唯一来源是 DEFAULT_SLOTS，格式由 test_routine_line 锁定）
@@ -70,22 +72,22 @@ class TestSlotsFromUser:
         assert slots[2]['name'] == '午餐前'
 
     def test_broken_json_falls_back(self):
-        assert len(slots_from_user({'glucose_slots': '{not json'})) == 7
+        assert len(slots_from_user({'glucose_slots': '{not json'})) == 6
 
     def test_broken_shape_falls_back(self):
         # 旧版本 / 手改库可能存了不合法的结构：整体回落默认，不能把首页搞挂
-        assert len(slots_from_user({'glucose_slots': []})) == 7
-        assert len(slots_from_user({'glucose_slots': 'not-a-list'})) == 7
-        assert len(slots_from_user({'glucose_slots': [{'type': '随便编的', 'time': 'x'}]})) == 7
+        assert len(slots_from_user({'glucose_slots': []})) == 6
+        assert len(slots_from_user({'glucose_slots': 'not-a-list'})) == 6
+        assert len(slots_from_user({'glucose_slots': [{'type': '随便编的', 'time': 'x'}]})) == 6
 
     def test_non_dict_user(self):
-        assert len(slots_from_user(MagicMock())) == 7
+        assert len(slots_from_user(MagicMock())) == 6
 
 
 class TestGetSlots:
     def test_no_user_id_gives_default_without_touching_db(self):
         with patch('user_manager.UserManager.get_user') as mock_get:
-            assert len(get_slots(None)) == 7
+            assert len(get_slots(None)) == 6
             mock_get.assert_not_called()
 
     def test_reads_user_profile(self):
@@ -94,7 +96,7 @@ class TestGetSlots:
 
     def test_db_failure_falls_back(self):
         with patch('user_manager.UserManager.get_user', side_effect=sqlite3.OperationalError('no such table')):
-            assert len(get_slots(5)) == 7
+            assert len(get_slots(5)) == 6
 
 
 class TestValidateSlots:
@@ -158,8 +160,12 @@ class TestHelpers:
     def test_fasting_and_exercise_follow_slots(self):
         slots, _ = validate_slots(_custom_payload())
         assert fasting_time(slots) == '06:30'
-        assert glucose_slots.exercise_slot(slots) is None
-        assert glucose_slots.exercise_slot(default_slots())['time'] == '08:45'
+        # 运动后已移出出厂默认：默认表里没有 → None；用户编辑器加回 → 照常工作
+        assert glucose_slots.exercise_slot(default_slots()) is None
+        re_added, _ = validate_slots([{'type': '运动后', 'name': '运动后', 'time': '08:45'}])
+        assert glucose_slots.exercise_slot(re_added)['time'] == '08:45'
+        # 重新加回后历史变体「早餐前」仍能归槽
+        assert glucose_slots.match_slot(re_added[0], '早餐前', 8)
 
     def test_fasting_time_default(self):
         assert fasting_time(None) == '07:15'
@@ -179,7 +185,7 @@ class TestHelpers:
 
 
 class TestMatchSlot:
-    """默认 7 个槽位的匹配结果必须和改动前那条长布尔表达式完全一样"""
+    """默认 6 个槽位的匹配结果必须和改动前那条长布尔表达式完全一样"""
 
     @staticmethod
     def _by_key(key):
@@ -188,7 +194,9 @@ class TestMatchSlot:
     def test_specific_types_match_by_substring(self):
         assert match_slot(self._by_key('fasting'), '空腹', 7)
         assert match_slot(self._by_key('fasting'), '早空腹', 7)
-        assert match_slot(self._by_key('post_exercise'), '运动后', 9)
+        # 运动后已移出出厂默认：用构造槽位验证匹配逻辑本身（用户编辑器加回时同此）
+        post_exercise = {'key': 'post_exercise', 'type': '运动后', 'name': '运动后', 'time': '08:45'}
+        assert match_slot(post_exercise, '运动后', 9)
         assert match_slot(self._by_key('post_breakfast'), '早餐后2小时', 11)
         assert match_slot(self._by_key('post_breakfast'), '早餐后2小时(11:00)', 11)  # 历史变体标签
         assert match_slot(self._by_key('post_lunch'), '午餐后2小时', 14)
@@ -285,7 +293,7 @@ class TestPredictionPatternsAndPrompt:
         assert '- "餐前" -> 11:30' in custom_text
 
     def test_routine_line(self):
-        assert glucose_slots.routine_line(default_slots()).startswith('- 07:15 空腹 | 08:45 运动后 | 11:00 早餐后2小时')
+        assert glucose_slots.routine_line(default_slots()).startswith('- 07:15 空腹 | 11:00 早餐后2小时 | 14:30 午餐后2小时 | 17:30 晚饭前')
 
     def test_parser_prompt_uses_user_slots(self):
         """glucose_parser 的提示词时间规则跟着用户作息表走"""
@@ -308,7 +316,7 @@ class TestSlotsApi:
         res = client_authenticated.get('/api/user/slots')
         assert res.status_code == 200
         data = res.get_json()['data']
-        assert len(data['slots']) == 7 and len(data['defaults']) == 7
+        assert len(data['slots']) == 6 and len(data['defaults']) == 6
         assert '空腹' in data['types'] and data['limits']['max_slots'] == glucose_slots.MAX_SLOTS
 
     def test_post_saves_and_get_reads_back(self, client_authenticated, isolate_db):
@@ -365,7 +373,7 @@ class TestIndexAndDayOverview:
 
     def test_index_hides_editor_without_glucose_module(self, client_authenticated, isolate_db):
         html = client_authenticated.get('/').get_data(as_text=True)
-        assert 'glucoseSlots:' in html          # 首屏数据总是带着（默认 7 个）
+        assert 'glucoseSlots:' in html          # 首屏数据总是带着（默认 6 个）
         assert 'glucoseSlotEditor' not in html  # 没开血糖就不显示编辑器
 
     def test_day_overview_uses_custom_slots(self, client_authenticated, isolate_db):

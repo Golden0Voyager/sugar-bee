@@ -2563,7 +2563,7 @@
                     <h6 class="fw-bold mb-3"><i class="bi bi-calendar-check text-success me-2"></i>首页怎么看</h6>
                     <div class="tutorial-tip">
                         {% if 'glucose' in active_modules %}
-                        <div class="mb-2"><strong>今日概览</strong>：血糖一天 7 个时间点，<strong>长按</strong>格子就能直接录入。</div>
+                        <div class="mb-2"><strong>今日概览</strong>：血糖一天 {{ glucose_slots|length }} 个时间点，<strong>长按</strong>格子就能直接录入。</div>
                         <div class="mb-2"><strong>达标率</strong>：一眼看到今天测了几次、几次在目标范围内。</div>
                         {% endif %}
                         <div class="mb-2"><strong>左右箭头</strong>：看前一天、后一天的记录。</div>

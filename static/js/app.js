@@ -922,7 +922,6 @@
     // 不再各写一份。老缓存页面没有这份数据时回落到默认值。
     const GLUCOSE_SLOT_FALLBACK = [
         { key: 'fasting', type: '空腹', name: '空腹', time: '07:15', emoji: '🌅' },
-        { key: 'post_exercise', type: '运动后', name: '运动后', time: '08:45', emoji: '🏃' },
         { key: 'post_breakfast', type: '早餐后2小时', name: '早餐后2h', time: '11:00', emoji: '☕' },
         { key: 'post_lunch', type: '午餐后2小时', name: '午餐后2h', time: '14:30', emoji: '🌞' },
         { key: 'pre_dinner', type: '晚饭前', name: '晚饭前', time: '17:30', emoji: '🍽️' },
