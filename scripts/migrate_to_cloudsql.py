@@ -184,10 +184,14 @@ def main():
     sqlite_conn = get_sqlite_conn()
     print(f"[sqlite] Connected: {os.environ.get('SUGAR_BEE_DB_PATH', os.path.join(BASE_DIR, 'glucose.db'))}")
 
-    # Start proxy if needed
-    instance_name = 'project-c0560c79-7c6a-4f31-a11:asia-east2:sugar-bee-db-hk'
+    # Start proxy if needed. The retired deployment's instance name is deliberately
+    # not stored in Git; set it only when running this archived migration path.
+    instance_name = os.environ.get('SUGAR_BEE_CLOUDSQL_INSTANCE', '')
     proxy_proc = None
     if not args.skip_proxy:
+        if not instance_name:
+            print("[ERROR] Set SUGAR_BEE_CLOUDSQL_INSTANCE or use --skip-proxy")
+            sys.exit(1)
         proxy_proc = start_proxy(instance_name, args.proxy_port)
     else:
         print("[proxy] Skipped (--skip-proxy)")

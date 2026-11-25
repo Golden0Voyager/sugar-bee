@@ -152,7 +152,7 @@ if [ "${SB_ALLOW_DB_CHANGE:-0}" != "1" ]; then
     die "线上库指纹变了！代码推送不该动数据，说明排除规则漏了：
   推送前: $BEFORE
   推送后: $AFTER
-立即检查 rsync 的 --exclude 列表，并从备份恢复（见 docs/RUNBOOK.md）"
+立即检查 rsync 的 --exclude 列表，并按本机运维手册从备份恢复"
   fi
   say "指纹一致（${AFTER}）—— 数据没被动过"
 else

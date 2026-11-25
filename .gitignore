@@ -87,3 +87,8 @@ static/shortcuts/
 
 # 本地留存的旧服务器存档（占空间大、无构建价值，不入库）
 archive_20261029/
+
+# 本机运维资料（含服务器地址、密钥位置与家庭信息）
+docs/RUNBOOK.md
+docs/MIGRATION.md
+HANDOFF-*.md

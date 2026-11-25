@@ -142,11 +142,11 @@ crontab -e
 
 ```bash
 # 1. 本地构建推送
-gcloud builds submit --tag asia-east2-docker.pkg.dev/project-c0560c79-7c6a-4f31-a11/sugar-bee/sugar-bee:latest
+gcloud builds submit --tag asia-east2-docker.pkg.dev/YOUR_PROJECT_ID/sugar-bee/sugar-bee:latest
 
 # 2. 获取新镜像 digest（从 Cloud Build 输出或查看）
 gcloud artifacts docker images list \
-  asia-east2-docker.pkg.dev/project-c0560c79-7c6a-4f31-a11/sugar-bee \
+  asia-east2-docker.pkg.dev/YOUR_PROJECT_ID/sugar-bee \
   --include-tags --filter="tags:latest" --format="value(version)"
 
 # 3. 更新 deploy/cloud-run.yaml 中的 digest（不要用 :latest 标签）
@@ -157,7 +157,7 @@ gcloud run services replace deploy/cloud-run.yaml --region asia-east2
 
 # 或快速部署（跳过 YAML 更新）
 gcloud run deploy sugar-bee \
-  --image asia-east2-docker.pkg.dev/project-c0560c79-7c6a-4f31-a11/sugar-bee/sugar-bee@sha256:NEW_DIGEST \
+  --image asia-east2-docker.pkg.dev/YOUR_PROJECT_ID/sugar-bee/sugar-bee@sha256:NEW_DIGEST \
   --region asia-east2
 ```
 
@@ -165,9 +165,9 @@ gcloud run deploy sugar-bee \
 
 | 项目 | 值 |
 |------|-----|
-| GCP Project ID | `project-c0560c79-7c6a-4f31-a11` |
+| GCP Project ID | `YOUR_PROJECT_ID` |
 | Cloud Run URL | `https://sugar-bee-670879142538.asia-east2.run.app` |
-| 镜像仓库 | `asia-east2-docker.pkg.dev/project-c0560c79-7c6a-4f31-a11/sugar-bee/sugar-bee` |
+| 镜像仓库 | `asia-east2-docker.pkg.dev/YOUR_PROJECT_ID/sugar-bee/sugar-bee` |
 | Cloud SQL 实例 | `sugar-bee-db-hk` (asia-east2) |
 | Cloud Scheduler | `garmin-sync` — 每日 3/9/15/21 点触发 |
 
@@ -196,7 +196,7 @@ cloud-run.yaml 中已配置的 Secret Manager 引用：
 ```bash
 # 列出所有版本
 gcloud artifacts docker images list \
-  asia-east2-docker.pkg.dev/project-c0560c79-7c6a-4f31-a11/sugar-bee \
+  asia-east2-docker.pkg.dev/YOUR_PROJECT_ID/sugar-bee \
   --include-tags
 
 # 按 tag 删除旧版本

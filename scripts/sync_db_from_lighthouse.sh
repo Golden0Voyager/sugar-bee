@@ -13,10 +13,14 @@
 
 set -uo pipefail
 
-# 主机优先级：SB_HOST 环境变量 > ~/.sugar_bee_host 文件 > 内置默认
+# 主机只从 SB_HOST 环境变量或本机 ~/.sugar_bee_host 文件读取，不写入仓库
 # 迁移换服务器时只需改 ~/.sugar_bee_host 一行，不用动脚本：
 #   echo 1.2.3.4 > ~/.sugar_bee_host
-SSH_HOST="${SB_HOST:-$(cat "$HOME/.sugar_bee_host" 2>/dev/null || echo OLD_SERVER_IP)}"
+SSH_HOST="${SB_HOST:-$(cat "$HOME/.sugar_bee_host" 2>/dev/null || true)}"
+if [ -z "$SSH_HOST" ]; then
+  printf 'ERROR: 请设置 SB_HOST，或在本机 ~/.sugar_bee_host 中填写服务器地址\n' >&2
+  exit 1
+fi
 SSH_USER="${SB_USER:-root}"
 # 密钥优先级：SB_KEY > sugar_bee_new_agent（当前生产运维密钥）> lighthouse_sh（旧密钥）
 # 2026-11-16：lighthouse_sh 被移入 ~/.ssh/_removed_20261116/，脚本默认路径失效。

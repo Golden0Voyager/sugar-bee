@@ -73,8 +73,8 @@ uv run python app.py
 
 - 本地默认使用 SQLite，数据库文件为 `glucose.db`。
 - 多用户业务数据统一保存在 `records` 等表中，查询按用户隔离。
-- 生产环境使用宿主机定时快照和健康检查，具体保留策略以运维手册为准。
-- **不要直接复制正在写入的 SQLite 数据库。** 生产备份与恢复必须使用 [`docs/RUNBOOK.md`](docs/RUNBOOK.md) 中的 Online Backup 流程，避免得到不完整副本。
+- 生产环境使用定时快照和健康检查，具体保留策略以本机运维手册为准。
+- **不要直接复制正在写入的 SQLite 数据库。** 生产备份与恢复必须使用 SQLite Online Backup 流程，避免得到不完整副本。
 
 ## 测试与质量检查
 
@@ -116,7 +116,7 @@ scripts/ops/deploy_app.sh --dry-run
 scripts/ops/deploy_app.sh
 ```
 
-脚本会排除数据库、备份、密钥和用户文件，比对发版前后的线上数据库指纹，重建镜像与容器，并执行健康检查。服务器地址、备份、恢复和故障处理见 [`docs/RUNBOOK.md`](docs/RUNBOOK.md)。
+脚本会排除数据库、备份、密钥和用户文件，比对发版前后的线上数据库指纹，重建镜像与容器，并执行健康检查。服务器地址、备份、恢复和故障处理记录在本机运维手册中，不进入公开仓库。
 
 ## 项目结构
 
@@ -132,8 +132,7 @@ sugar-bee/
 ├── utils/db.py             # 数据库连接、建表与迁移
 ├── mcp_adapter/            # MCP 只读分析与写入服务
 ├── scripts/ops/            # 发版和运维脚本
-├── tests/                  # 自动化测试
-└── docs/RUNBOOK.md         # 生产运维手册
+└── tests/                  # 自动化测试
 ```
 
 技术栈：Flask、SQLite、Jinja2、Bootstrap 5、Chart.js、FullCalendar、OpenAI 兼容接口、pytest 和 Docker。
@@ -142,7 +141,7 @@ sugar-bee/
 
 | 文档 | 用途 |
 | --- | --- |
-| [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | 生产自检、发版、备份、恢复与故障处理 |
+| 本机运维手册（不进入 Git） | 生产自检、发版、备份、恢复与故障处理 |
 | [`mcp_adapter/README.md`](mcp_adapter/README.md) | MCP 与内部 API 接入方式 |
 | [`AGENTS.md`](AGENTS.md) | 项目约定、架构要点和常见陷阱 |
 | [`docs/feature-backlog.md`](docs/feature-backlog.md) | 已确认但尚未排期的功能想法 |

@@ -1,4 +1,4 @@
-REPO := asia-east2-docker.pkg.dev/project-c0560c79-7c6a-4f31-a11/sugar-bee/sugar-bee
+REPO := asia-east2-docker.pkg.dev/YOUR_PROJECT_ID/sugar-bee/sugar-bee
 YAML := deploy/cloud-run.yaml
 SHA := $(shell git rev-parse --short HEAD)
 

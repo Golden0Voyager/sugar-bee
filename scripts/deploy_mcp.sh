@@ -22,11 +22,15 @@
 #   batch_record / today_summary 等 6 个工具实际是坏的。搬到 health_tools 并显式
 #   指定 DB_PATH 后，读服务和写服务用的是同一个库、同一份 core 规则。
 #
-# 主机优先级：SB_HOST 环境变量 > ~/.sugar_bee_host 文件 > 内置默认
+# 主机只从 SB_HOST 环境变量或本机 ~/.sugar_bee_host 文件读取，不写入仓库
 
 set -uo pipefail
 
-SSH_HOST="${SB_HOST:-$(cat "$HOME/.sugar_bee_host" 2>/dev/null || echo OLD_SERVER_IP)}"
+SSH_HOST="${SB_HOST:-$(cat "$HOME/.sugar_bee_host" 2>/dev/null || true)}"
+if [ -z "$SSH_HOST" ]; then
+  printf 'ERROR: 请设置 SB_HOST，或在本机 ~/.sugar_bee_host 中填写服务器地址\n' >&2
+  exit 1
+fi
 SSH_USER="${SB_USER:-root}"
 SSH_KEY="${SB_KEY:-$HOME/.ssh/lighthouse_sh}"
 REMOTE_DIR="${SB_REMOTE_DIR:-/root/health_tools}"
