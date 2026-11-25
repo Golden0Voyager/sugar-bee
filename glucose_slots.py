@@ -285,15 +285,21 @@ def prediction_patterns(slot):
 def cgm_compliance_type(slot):
     """CGM 读数归到槽位后，用哪个达标范围判断。
 
-    口径（用户拍板 2026-11-25）：晚饭前/餐前读数按餐前标准（premeal，数值与空腹一致）判；
-    运动后/睡前暂按餐后 2 小时判（与前端 JS 分叉，医学口径待用户拍板后对齐）。
-    返回值必须是 get_glucose_target 能识别的标准词。
+    口径（用户拍板 2026-11-25）：各槽位用自身类别标准——
+    空腹/餐前/晚饭前 → 餐前（premeal，数值与 fasting 完全一致 4.4-7.0/6.1）；
+    运动后 → 运动后（4.0-10.0，较宽松避免运动后正常下降被误报低血糖）；
+    睡前 → 睡前（5.0-8.0，夜间安全比餐后区间更有意义）；
+    其余 → 餐后 2 小时。返回值必须是 get_glucose_target 能识别的标准词。
     """
     t = slot.get('type') or ''
     if t == '空腹':
         return '空腹'
     if t == '餐前' or t == '晚饭前' or slot.get('key') == 'pre_dinner':
         return '餐前'
+    if t == '运动后':
+        return '运动后'
+    if t == '睡前':
+        return '睡前'
     return '餐后2小时'
 
 

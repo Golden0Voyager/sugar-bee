@@ -5919,7 +5919,8 @@
     let slotDefaults = [];
     let slotTypeOptions = [];
 
-    // CGM 读数归到槽位后用哪个达标标准（与后端 glucose_slots.cgm_compliance_type 一致）
+    // CGM 读数归到槽位后用哪个达标标准（与后端 glucose_slots.cgm_compliance_type 同口径：
+    // 空腹/餐前/晚饭前 → 餐前（数值同空腹）；运动后/睡前 → 各自标准；其余 → 餐后2小时）
     function cgmComplianceType(slot) {
         const t = slot.type || '';
         if (t === '空腹' || t === '餐前' || slot.key === 'pre_dinner') return '空腹';

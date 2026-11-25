@@ -262,13 +262,14 @@ class TestMatchSlot:
         assert not match_slot(lunch_pre, '早餐后2小时', 11)
 
     def test_cgm_compliance_type(self):
-        # 用户拍板（2026-11-25）：晚饭前/餐前读数按餐前标准（数值与空腹一致）判
+        # 用户拍板（2026-11-25）：晚饭前/餐前按餐前标准（数值与空腹一致）；运动后/睡前按各自标准
         assert glucose_slots.cgm_compliance_type(self._by_key('fasting')) == '空腹'
         assert glucose_slots.cgm_compliance_type(self._by_key('pre_dinner')) == '餐前'
         assert glucose_slots.cgm_compliance_type({'type': '餐前'}) == '餐前'
         assert glucose_slots.cgm_compliance_type({'type': '晚饭前'}) == '餐前'
-        assert glucose_slots.cgm_compliance_type({'type': '运动后'}) == '餐后2小时'
-        assert glucose_slots.cgm_compliance_type({'type': '睡前'}) == '餐后2小时'
+        assert glucose_slots.cgm_compliance_type({'type': '运动后'}) == '运动后'
+        assert glucose_slots.cgm_compliance_type({'type': '睡前'}) == '睡前'
+        assert glucose_slots.cgm_compliance_type({'type': '早餐后2小时'}) == '餐后2小时'
 
 
 class TestPredictionPatternsAndPrompt:
