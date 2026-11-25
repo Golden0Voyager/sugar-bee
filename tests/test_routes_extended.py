@@ -219,6 +219,32 @@ class TestAuthRoutes:
                     set_password()
                     assert mock_render.call_args[1].get('success') == '密码设置成功，请登录'
 
+    def test_set_password_rejected_when_already_set(self):
+        """回归：已设密码的账号不得走免登录通道改密（账号接管漏洞）。
+
+        2026-11-25 实测确认过这个洞：未登录 POST 一个已注册用户名，
+        密码直接被改掉。修复后必须拒绝，且不能碰数据库。
+        """
+        from flask import Flask
+
+        from routes.api_auth import set_password
+        app = Flask(__name__)
+
+        with app.test_request_context('/set_password', method='POST',
+                                       data={'username': 'victim', 'password': 'attacker'}):
+            with patch('routes.api_auth.user_manager.get_user_by_username') as mock_gubu:
+                with patch('routes.api_auth.get_db') as mock_get_db:
+                    with patch('routes.api_auth.render_template') as mock_render:
+                        mock_gubu.return_value = {
+                            'id': 1,
+                            'username': 'victim',
+                            'password_hash': 'scrypt:32768:8:1$fake$hash',
+                        }
+                        mock_render.return_value = 'rejected'
+                        set_password()
+                        assert mock_render.call_args[1].get('error', '').startswith('该账号已设置密码')
+                        mock_get_db.assert_not_called()
+
 
 # ============================================================
 # api_user 测试 (60% → 75%)

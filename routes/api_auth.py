@@ -58,6 +58,14 @@ def logout():
 
 @bp_auth.route('/set_password', methods=['POST'])
 def set_password():
+    """首次设置密码（免登录）。
+
+    ⚠️ 安全边界：这个端点**不看会话**，任何能访问到它的人都能改密码。
+    所以只允许「从未设置过密码」的账号使用——这正是 /login 在
+    `password_hash` 为空时切到 set_password_mode 的那批用户。
+    曾经这里不校验 password_hash，等于「知道用户名就能接管账号」
+    （2026-11-25 实测：未登录 POST 一个已注册用户名直接生效）。
+    """
     username = request.form.get('username')
     password = request.form.get('password')
     if not username or not password:
@@ -66,6 +74,14 @@ def set_password():
     user = user_manager.get_user_by_username(username)
     if not user:
         return render_template('login.html', error='用户不存在', set_password_mode=False)
+
+    # 已有密码：拒绝。合规用户请走登录 + /change_password（需验证旧密码）。
+    if user.get('password_hash'):
+        return render_template(
+            'login.html',
+            error='该账号已设置密码，请直接登录；忘记密码请联系管理员重置',
+            set_password_mode=False,
+        )
 
     pw_hash = generate_password_hash(password)
     db = get_db()
