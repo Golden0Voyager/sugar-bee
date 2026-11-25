@@ -805,13 +805,12 @@
             const futurePending = pending - missedCount;
             let footLeft = `<div class="overview-status"><div class="status-inner"><div class="status-label">实测</div><div class="status-count"><span class="count-measured">${data.completion.measured}</span></div></div>`;
             if (data.completion.predicted > 0) footLeft += `<span class="status-badge" style="background:rgba(6,182,212,0.12);color:#0891B2;">✦ 预测 ${data.completion.predicted}</span>`;
-            if (missedCount > 0) {
-                if (CGM_ENABLED) {
-                    // 佩戴动态血糖仪：缺的不是「没测」，是等下一次 CGM 导入回填
-                    footLeft += `<span class="status-badge" style="background:rgba(0,0,0,0.06);color:#6c757d;">⌛ 待 CGM 回填 ${missedCount}</span>`;
-                } else {
-                    footLeft += `<span class="status-badge" style="background:rgba(239,83,80,0.10);color:#EF5350;">未测 ${missedCount}</span>`;
-                }
+            if (CGM_ENABLED) {
+                footLeft += missedCount > 0
+                    ? `<span class="status-badge" style="background:rgba(0,0,0,0.06);color:#6c757d;">⌛ 待 CGM 回填 ${missedCount}</span>`
+                    : `<span class="status-badge" style="background:rgba(0,0,0,0.06);color:#6c757d;">⌛ CGM 自动回填</span>`;
+            } else if (missedCount > 0) {
+                footLeft += `<span class="status-badge" style="background:rgba(239,83,80,0.10);color:#EF5350;">未测 ${missedCount}</span>`;
             }
             if (futurePending > 0) footLeft += `<span class="status-badge" style="background:rgba(0,0,0,0.06);color:#6c757d;">待测 ${futurePending}</span>`;
             footLeft += `</div>`;

@@ -320,10 +320,19 @@ def get_dashboard_stats(db, user_id, slots=None):
 
     measured_count = sum(1 for s in today_overview if s['status'] == 'measured')
     predicted_count = sum(1 for s in today_overview if s['status'] == 'predicted')
+    # 已过点未测：待测槽位中时刻已过的（供首页「未测 / 待 CGM 回填」徽章，与 day_overview 同口径）
+    now_minutes = today.hour * 60 + today.minute
+    missed_count = sum(
+        1 for s in today_overview
+        if s['status'] == 'pending'
+        and glucose_slots.to_minutes(s.get('time')) is not None
+        and glucose_slots.to_minutes(s.get('time')) <= now_minutes
+    )
     today_completion = {
         'measured': measured_count,
         'predicted': predicted_count,
         'total': len(today_schedule),
+        'missed': missed_count,
         'percentage': int(measured_count / len(today_schedule) * 100)
     }
 

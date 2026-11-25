@@ -450,10 +450,28 @@ def api_day_overview():
         compliance = int(ok_count / measured_count * 100) if measured_count > 0 else 0
         compliance_badge = settings.get_badge_for_rate(compliance)
 
+        # 已过点未测（供首页/接口的「未测 / 待 CGM 回填」徽章）：
+        # 今天 = 时刻已过的 pending；过去日 = 全部 pending；未来日 = 0
+        now = app_now()
+        today_s = now.strftime('%Y-%m-%d')
+        if date_str < today_s:
+            missed_count = sum(1 for s in overview if s['status'] == 'pending')
+        elif date_str > today_s:
+            missed_count = 0
+        else:
+            now_minutes = now.hour * 60 + now.minute
+            missed_count = sum(
+                1 for s in overview
+                if s['status'] == 'pending'
+                and glucose_slots.to_minutes(s.get('time')) is not None
+                and glucose_slots.to_minutes(s.get('time')) <= now_minutes
+            )
+
         return jsonify({
             'date': date_str,
             'overview': overview,
-            'completion': {'measured': measured_count, 'predicted': predicted_count, 'total': len(today_schedule)},
+            'completion': {'measured': measured_count, 'predicted': predicted_count,
+                           'total': len(today_schedule), 'missed': missed_count},
             'compliance': compliance,
             'compliance_badge': compliance_badge,
             'exercises': exercises,

@@ -355,9 +355,18 @@
                             ✦ 预测 {{ stats.today_completion.predicted }}
                         </span>
                         {% endif %}
-                        {% if stats.today_completion.total - stats.today_completion.measured - stats.today_completion.predicted > 0 %}
+                        {% if cgm_enabled %}
                         <span class="status-badge" style="background: rgba(0,0,0,0.06); color: #6c757d;">
-                            待测 {{ stats.today_completion.total - stats.today_completion.measured - stats.today_completion.predicted }}
+                            ⌛ {% if stats.today_completion.missed > 0 %}待 CGM 回填 {{ stats.today_completion.missed }}{% else %}CGM 自动回填{% endif %}
+                        </span>
+                        {% elif stats.today_completion.missed > 0 %}
+                        <span class="status-badge" style="background: rgba(239,83,80,0.10); color: #EF5350;">
+                            未测 {{ stats.today_completion.missed }}
+                        </span>
+                        {% endif %}
+                        {% if stats.today_completion.total - stats.today_completion.measured - stats.today_completion.predicted - stats.today_completion.missed > 0 %}
+                        <span class="status-badge" style="background: rgba(0,0,0,0.06); color: #6c757d;">
+                            待测 {{ stats.today_completion.total - stats.today_completion.measured - stats.today_completion.predicted - stats.today_completion.missed }}
                         </span>
                         {% endif %}
                     </div>

@@ -932,6 +932,8 @@ class TestDashboardDayOverviewSlotMatching:
         pending = {k: v for k, v in slots.items() if v['status'] == 'pending'}
         assert len(pending) == 6, \
             f"所有槽位应为 pending, 得到 {[(k, v['status']) for k, v in slots.items()]}"
+        # 过去日：全部 pending 都算「已过点未测」，服务端 completion 带 missed 供徽章显示
+        assert overview_resp.json['completion']['missed'] == 6
 
 
 # ============================================================

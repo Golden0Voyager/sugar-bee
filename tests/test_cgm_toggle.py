@@ -75,6 +75,18 @@ class TestIndexWiring:
         assert 'cgmEnabled:' in html                      # boot 下发开关状态
         assert 'cgmToggleSwitch' in html                 # 槽位卡旁的开关本体
 
+    def test_index_badge_reflects_toggle(self, client_authenticated, isolate_db):
+        """首屏徽章随开关变化：开=常显「CGM 自动回填/待 CGM 回填」灰徽章；关=不出现该徽章"""
+        self._enable_glucose(client_authenticated)
+        client_authenticated.post('/api/user/cgm', json={'enabled': True})
+        html = client_authenticated.get('/').get_data(as_text=True)
+        assert ('CGM 自动回填' in html) or ('待 CGM 回填' in html)
+
+        client_authenticated.post('/api/user/cgm', json={'enabled': False})
+        html = client_authenticated.get('/').get_data(as_text=True)
+        assert '待 CGM 回填' not in html
+        assert 'CGM 自动回填' not in html
+
     def test_toggle_absent_without_glucose_module(self, client_authenticated, isolate_db):
         html = client_authenticated.get('/').get_data(as_text=True)
         assert 'cgmToggleSwitch' not in html             # 没开血糖模块不渲染开关
