@@ -25,7 +25,7 @@ class TestCallSpeechToText:
              patch.object(ai_client, '_transcribe_via_flash', return_value='空腹6.5') as mock_flash, \
              patch.object(ai_client, '_transcribe_via_asr_tiny') as mock_tiny:
             assert call_speech_to_text(_TINY_WAV) == '空腹6.5'
-            mock_flash.assert_called_once_with(_TINY_WAV)
+            mock_flash.assert_called_once_with(_TINY_WAV, filename='recording.wav')
             mock_tiny.assert_not_called()
 
     def test_flash_cleans_language_prefix(self):
@@ -93,6 +93,23 @@ class TestTranscribeEndpoints:
         with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'bad'), \
              patch('ai_client.httpx.post', return_value=resp):
             assert ai_client._transcribe_via_asr_tiny(_TINY_WAV) is None
+
+    def test_mp3_gets_correct_mime_label(self):
+        """mp3 不能被冒充成 wav 上传（mime 必须跟实际内容一致）"""
+        resp = MagicMock(status_code=200)
+        resp.json.return_value = {'choices': [{'message': {'content': 'hello'}}]}
+        with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
+             patch('ai_client.httpx.post', return_value=resp) as mock_post:
+            ai_client._transcribe_via_flash(_TINY_WAV, filename='rec.mp3')
+        audio = mock_post.call_args.kwargs['json']['messages'][0]['content'][1]['input_audio']
+        assert audio['format'] == 'mpeg'
+
+        resp2 = MagicMock(status_code=200)
+        resp2.json.return_value = {'text': 'ok'}
+        with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
+             patch('ai_client.httpx.post', return_value=resp2) as mock_post2:
+            ai_client._transcribe_via_asr_tiny(_TINY_WAV, filename='rec.mp3')
+        assert mock_post2.call_args.kwargs['files']['file'][2] == 'audio/mpeg'
 
     def test_flash_non_200_returns_none(self):
         resp = MagicMock(status_code=500, text='boom')

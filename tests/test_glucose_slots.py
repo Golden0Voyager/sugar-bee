@@ -48,11 +48,8 @@ class TestDefaults:
         assert default_slots()[0]['time'] == '07:15'
         assert len(default_slots()) == 7
 
-    def test_default_matches_settings_daily_routine(self):
-        """settings.DAILY_ROUTINE 仍是提示词里「作息表」一行的来源，两边必须一致"""
-        import settings
-        for s in default_slots():
-            assert f"{s['time']} {s['type']}" in settings.DAILY_ROUTINE
+    # （原 test_default_matches_settings_daily_routine 已删：settings.DAILY_ROUTINE 死常量已清理，
+    #  默认槽位唯一来源是 DEFAULT_SLOTS，格式由 test_routine_line 锁定）
 
 
 class TestSlotsFromUser:
@@ -109,7 +106,10 @@ class TestValidateSlots:
         assert slots[1]['predict'] is False
         assert slots[2]['predict'] is True
         assert slots[2]['icon'] == 'clock' and slots[2]['emoji'] == '⏰'
-        assert all(s['aliases'] == [] for s in slots)
+        # 同义词按类别从出厂表恢复：默认类别带小抄，自造类别（餐前不在出厂 7 类里）为空
+        assert slots[0]['aliases'] == ['早空腹']
+        assert slots[1]['aliases'] == ['早餐后']
+        assert slots[2]['aliases'] == []
 
     def test_rejects_empty_and_oversized(self):
         assert validate_slots([])[1] == '请至少保留一个测量时间点'
@@ -254,9 +254,13 @@ class TestMatchSlot:
         assert not match_slot(lunch_pre, '早餐后2小时', 11)
 
     def test_cgm_compliance_type(self):
+        # 用户拍板（2026-11-25）：晚饭前/餐前读数按餐前标准（数值与空腹一致）判
         assert glucose_slots.cgm_compliance_type(self._by_key('fasting')) == '空腹'
-        assert glucose_slots.cgm_compliance_type(self._by_key('pre_dinner')) == '餐后2小时'
-        assert glucose_slots.cgm_compliance_type({'type': '餐前'}) == '餐后2小时'
+        assert glucose_slots.cgm_compliance_type(self._by_key('pre_dinner')) == '餐前'
+        assert glucose_slots.cgm_compliance_type({'type': '餐前'}) == '餐前'
+        assert glucose_slots.cgm_compliance_type({'type': '晚饭前'}) == '餐前'
+        assert glucose_slots.cgm_compliance_type({'type': '运动后'}) == '餐后2小时'
+        assert glucose_slots.cgm_compliance_type({'type': '睡前'}) == '餐后2小时'
 
 
 class TestPredictionPatternsAndPrompt:
@@ -277,7 +281,7 @@ class TestPredictionPatternsAndPrompt:
         assert '"早餐" -> 09:00（餐食记录）' in text
         custom, _ = validate_slots(_custom_payload())
         custom_text = time_rules_text(custom)
-        assert '- "空腹" -> 06:30' in custom_text       # 自定义行没有同义词
+        assert '- "空腹" / "早空腹" -> 06:30' in custom_text      # 默认类别的同义词随类别恢复
         assert '- "餐前" -> 11:30' in custom_text
 
     def test_routine_line(self):
@@ -291,7 +295,7 @@ class TestPredictionPatternsAndPrompt:
              patch('glucose_slots.get_slots', return_value=slots):
             glucose_parser.parse_glucose_input('空腹5.8', user_id=1)
         prompt = mock_ai.call_args[0][0]
-        assert '- "空腹" -> 06:30' in prompt
+        assert '- "空腹" / "早空腹" -> 06:30' in prompt
         assert '- 06:30 空腹 | 10:30 早餐后2小时 | 11:30 餐前' in prompt
 
 
@@ -354,6 +358,7 @@ class TestIndexAndDayOverview:
         client_authenticated.post('/api/user/slots', json={'slots': _custom_payload()})
         html = client_authenticated.get('/').get_data(as_text=True)
         assert 'glucoseSlots:' in html
+        assert 'glucoseSlotDefaults:' in html   # 出厂默认表也随页下发，前端回落不再自己硬编码
         assert '06:30' in html
         assert '血糖测量时间点' in html
         assert 'glucoseSlotEditor' in html

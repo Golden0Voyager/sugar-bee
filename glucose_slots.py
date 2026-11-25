@@ -66,6 +66,10 @@ DEFAULT_SLOTS = (
      'icon': 'moon', 'emoji': '😴', 'predict': True, 'aliases': []},
 )
 
+# 默认同义词按类别索引：保存/读取时按类别恢复，避免自定义保存后丢失
+# 「早餐前→运动后」「晚餐前→晚饭前」这类历史变体标签的归槽能力
+DEFAULT_ALIASES_BY_TYPE = {s['type']: list(s['aliases']) for s in DEFAULT_SLOTS}
+
 # 餐食记录的默认时刻（不是血糖槽位，但提示词里要一起给模型）
 MEAL_TIME_RULES = (
     '         - "晨跑前" / "运动前吃的" -> 07:00（餐食记录）\n'
@@ -207,11 +211,13 @@ def validate_slots(payload):
         seen_times[time_str] = name
         seen_types[slot_type] = name
         icon, emoji = _TYPE_ICON.get(slot_type, ('clock', '⏰'))
+        # 同义词按类别从出厂表恢复：用户保存过自定义作息表后，「早餐前→运动后」「晚餐前→晚饭前」
+        # 这类历史变体标签的归槽能力不能丢（兼容历史记录承诺）
         slots.append({
             'key': key, 'type': slot_type, 'name': name, 'time': time_str,
             'icon': icon, 'emoji': emoji,
             'predict': bool(item.get('predict', True)),
-            'aliases': [],
+            'aliases': list(DEFAULT_ALIASES_BY_TYPE.get(slot_type, [])),
         })
     # 按时刻升序保存与展示：新增槽位固定追加在表尾会让卡片顺序错乱，统一按一天的时间线走
     slots.sort(key=lambda s: s['time'])
@@ -271,8 +277,18 @@ def prediction_patterns(slot):
 
 
 def cgm_compliance_type(slot):
-    """CGM 读数归到槽位后，用哪个达标范围判断（空腹用空腹标准，其余按餐后）。"""
-    return '空腹' if slot.get('type') == '空腹' else '餐后2小时'
+    """CGM 读数归到槽位后，用哪个达标范围判断。
+
+    口径（用户拍板 2026-11-25）：晚饭前/餐前读数按餐前标准（premeal，数值与空腹一致）判；
+    运动后/睡前暂按餐后 2 小时判（与前端 JS 分叉，医学口径待用户拍板后对齐）。
+    返回值必须是 get_glucose_target 能识别的标准词。
+    """
+    t = slot.get('type') or ''
+    if t == '空腹':
+        return '空腹'
+    if t == '餐前' or t == '晚饭前' or slot.get('key') == 'pre_dinner':
+        return '餐前'
+    return '餐后2小时'
 
 
 # ---------- 提示词 ----------

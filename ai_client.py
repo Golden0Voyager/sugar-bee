@@ -284,7 +284,12 @@ def _clean_transcript(text):
     return text
 
 
-def _transcribe_via_flash(wav_bytes):
+def _audio_mime(filename):
+    """按实际扩展名给音频贴 mime 标签：上游只收 wav/mp3，标签必须跟内容一致"""
+    return 'audio/mpeg' if (filename or '').lower().endswith('.mp3') else 'audio/wav'
+
+
+def _transcribe_via_flash(wav_bytes, filename='recording.wav'):
     """主路：Ming-3.0-audio-flash 逐字转写（chat 接口传音频）。
     实测对比 asr-tiny 的优势：数字直接出阿拉伯数字、口语保真度更高、费用更低。"""
     api_key = getattr(settings, 'ANTLING_API_KEY', '')
@@ -303,7 +308,7 @@ def _transcribe_via_flash(wav_bytes):
                     {'type': 'text', 'text':
                         '请逐字转写这段语音的全部内容，保持原话，数字用阿拉伯数字，'
                         '不要总结、不要增删，不要输出语言标签或任何说明。'},
-                    {'type': 'input_audio', 'input_audio': {'data': b64, 'format': 'wav'}},
+                    {'type': 'input_audio', 'input_audio': {'data': b64, 'format': _audio_mime(filename).split('/')[1]}},
                 ],
             }],
         },
@@ -327,7 +332,7 @@ def _transcribe_via_asr_tiny(wav_bytes, filename='recording.wav', language='zh')
     api_key = getattr(settings, 'ANTLING_API_KEY', '')
     base_url = getattr(settings, 'ANTLING_BASE_URL', 'https://api.ant-ling.com')
     model = getattr(settings, 'ANTLING_ASR_MODEL', 'Ming-3.0-asr-tiny')
-    files = {'file': (filename, wav_bytes, 'audio/wav')}
+    files = {'file': (filename, wav_bytes, _audio_mime(filename))}
     data = {'model': model, 'response_format': 'json'}
     if language:
         data['language'] = language
@@ -363,7 +368,7 @@ def call_speech_to_text(wav_bytes, filename='recording.wav', language='zh'):
     LAST_ASR_ERROR = ''
 
     try:
-        text = _transcribe_via_flash(wav_bytes)
+        text = _transcribe_via_flash(wav_bytes, filename=filename)
         if text:
             return text
         print('[ASR·flash] 无输出，降级 asr-tiny')

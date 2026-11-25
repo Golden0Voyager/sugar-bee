@@ -326,7 +326,8 @@ def index():
                                avatar_catalog=DEFAULT_AVATARS,
                                user_emoji_map=settings.USER_EMOJI_MAP,
                                slot_predictions=slot_predictions,
-                               glucose_slots=user_slots)
+                               glucose_slots=user_slots,
+                               glucose_slot_defaults=glucose_slots.default_slots())
     except Exception as e:
         traceback.print_exc()
         return f"Error loading index: {e}", 500

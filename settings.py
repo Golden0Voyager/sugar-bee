@@ -655,7 +655,3 @@ def get_ai_system_prompt(user_id: int | None = None) -> str:
       - 空腹通常在 {glucose_pattern['fasting_range']}，餐后通常在 {glucose_pattern['postmeal_range']}
     """
 
-DAILY_ROUTINE = """
-    【血糖测量时间点】
-    - 07:15 空腹 | 08:45 运动后 | 11:00 早餐后2小时 | 14:30 午餐后2小时 | 17:30 晚饭前 | 20:00 晚餐后2小时 | 22:00 睡前
-"""

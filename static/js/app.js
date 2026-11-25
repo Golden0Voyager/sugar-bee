@@ -20,13 +20,13 @@
     // 11/12px 的轴标签与图例对老人太小，统一提到 13px
     Chart.defaults.font.size = 13;
     Chart.defaults.color = CHART_COLORS.text;
-    Chart.defaults.plugins.legend.labels.font = { size: IS_MOBILE ? 11 : 12, family: CHART_FONT_FAMILY, weight: '500' };
+    Chart.defaults.plugins.legend.labels.font = { size: 13, family: CHART_FONT_FAMILY, weight: '500' };
     Chart.defaults.plugins.legend.labels.boxWidth = 10;
     Chart.defaults.plugins.legend.labels.boxHeight = 10;
     Chart.defaults.plugins.legend.labels.usePointStyle = true;
-    Chart.defaults.scale.ticks.font = { size: IS_MOBILE ? 10 : 11, family: CHART_FONT_FAMILY };
+    Chart.defaults.scale.ticks.font = { size: 12, family: CHART_FONT_FAMILY };
     Chart.defaults.scale.ticks.padding = IS_MOBILE ? 4 : 8;
-    Chart.defaults.scale.title.font = { size: 11, family: CHART_FONT_FAMILY, weight: '600' };
+    Chart.defaults.scale.title.font = { size: 12, family: CHART_FONT_FAMILY, weight: '600' };
     Chart.defaults.scale.ticks.maxTicksLimit = IS_MOBILE ? 6 : 10;
     Chart.defaults.aspectRatio = IS_MOBILE ? 1.35 : 2.4;
     // CSS 与 Chart.js 使用同一个比例来源，七类图表在桌面和手机上高度一致。
@@ -722,7 +722,7 @@
                         ? '<span class="text-danger fw-bold">偏低 ⚠️</span>'
                         : '<span class="text-warning fw-bold">在目标范围内</span>';
             const when = last.measured_at ? `（${last.measured_at} 测）` : '';
-            cHtml = `🩸 最近一次实测：<strong>${last.name} ${last.value.toFixed(1)}</strong> mmol/L ${when} ${verdict}`;
+            cHtml = `🩸 最近一次实测：<strong>${escapeHtml(last.name)} ${last.value.toFixed(1)}</strong> mmol/L ${when} ${verdict}`;
         } else if (slots.some(s => s.status === 'predicted')) {
             cHtml = '✦ 已生成今天的 AI 预测；实测后会自动比对并更新';
         } else {
@@ -763,8 +763,8 @@
             return `<div class="text-center glucose-slot slot-${s.status}" data-slot-key="${s.key}" style="cursor:pointer;">
                 <div class="mb-1 slot-icon">${s.icon}</div>
                 <div class="fw-bold slot-value">${valueHtml}</div>
-                <div class="text-muted slot-name">${s.name}</div>
-                <div class="text-muted slot-time">${s.time}</div>
+                <div class="text-muted slot-name">${escapeHtml(s.name)}</div>
+                <div class="text-muted slot-time">${escapeHtml(s.time)}</div>
             </div>`;
         }).join('');
 
@@ -930,7 +930,10 @@
         { key: 'bedtime', type: '睡前', name: '睡前', time: '22:00', emoji: '😴' }
     ];
     const glucoseSlotDefs = (Array.isArray(B.glucoseSlots) && B.glucoseSlots.length)
-        ? B.glucoseSlots : GLUCOSE_SLOT_FALLBACK;
+        ? B.glucoseSlots
+        : (Array.isArray(B.glucoseSlotDefaults) && B.glucoseSlotDefaults.length)
+            ? B.glucoseSlotDefaults
+            : GLUCOSE_SLOT_FALLBACK;
     const slotByKey = Object.fromEntries(glucoseSlotDefs.map(s => [s.key, s]));
     const slotTypeMap = Object.fromEntries(glucoseSlotDefs.map(s => [s.key, s.type]));
     const slotIconMap = Object.fromEntries(glucoseSlotDefs.map(s => [s.key, s.emoji || '🩸']));
