@@ -234,7 +234,7 @@ ignore = ["E501", "E402", "E702"]  # E402/E702 for test files
 
 ## 环境差异（⚠️ 重要）
 
-> **生产平台：腾讯云轻量应用服务器**（2026-10-28 购入 Lighthouse 4C4G，一年期；IP 直连，无域名无 HTTPS，公网经 nginx → 容器）。原 Google Cloud Run + Cloud SQL 方案已弃用（`deploy/cloud-run.yaml`、Makefile 部署目标仅存档）。**部署、备份、故障处置、密钥清单一律看 `docs/RUNBOOK.md`**（唯一运维入口）；发版只走 `scripts/ops/deploy_app.sh`，别手打 rsync。
+> **生产平台：腾讯云轻量应用服务器**（2026-10-28 购入 Lighthouse 4C4G，一年期；IP 直连，无域名；HTTPS 443 已上线（自签 CA，设备需装一次根证书，见 RUNBOOK §7）；公网经 nginx → 容器）。原 Google Cloud Run + Cloud SQL 方案已弃用（`deploy/cloud-run.yaml`、Makefile 部署目标仅存档）。**部署、备份、故障处置、密钥清单一律看 `docs/RUNBOOK.md`**（唯一运维入口）；发版只走 `scripts/ops/deploy_app.sh`，别手打 rsync。
 
 | 场景 | 数据库 | 触发条件 |
 |------|--------|---------|
