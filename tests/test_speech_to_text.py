@@ -57,6 +57,18 @@ class TestCallSpeechToText:
              patch.object(ai_client, '_transcribe_via_asr_tiny', return_value=None):
             assert call_speech_to_text(_TINY_WAV) is None
 
+    def test_asr_error_state_is_isolated_between_threads(self):
+        import threading
+
+        ai_client._set_asr_error('rate_limited')
+        other_thread_errors = []
+        thread = threading.Thread(target=lambda: other_thread_errors.append(ai_client.get_last_asr_error()))
+        thread.start()
+        thread.join()
+        assert other_thread_errors == ['']
+        assert ai_client.get_last_asr_error() == 'rate_limited'
+        ai_client._set_asr_error('')
+
 
 class TestTranscribeEndpoints:
     def test_flash_uses_chat_endpoint_with_audio(self):
@@ -102,7 +114,7 @@ class TestTranscribeEndpoints:
              patch('ai_client.httpx.post', return_value=resp) as mock_post:
             ai_client._transcribe_via_flash(_TINY_WAV, filename='rec.mp3')
         audio = mock_post.call_args.kwargs['json']['messages'][0]['content'][1]['input_audio']
-        assert audio['format'] == 'mpeg'
+        assert audio['format'] == 'mp3'
 
         resp2 = MagicMock(status_code=200)
         resp2.json.return_value = {'text': 'ok'}
@@ -116,6 +128,23 @@ class TestTranscribeEndpoints:
         with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
              patch('ai_client.httpx.post', return_value=resp):
             assert ai_client._transcribe_via_flash(_TINY_WAV) is None
+        assert ai_client.get_last_asr_error() == 'unavailable'
+
+    def test_json_429_is_rate_limited_on_both_paths(self):
+        """标准 429 JSON 也是限流，不能只认 WAF 的 HTML 页面"""
+        for transcribe in (ai_client._transcribe_via_flash, ai_client._transcribe_via_asr_tiny):
+            resp = MagicMock(status_code=429, text='{"error":"too many requests"}')
+            with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
+                 patch('ai_client.httpx.post', return_value=resp):
+                assert transcribe(_TINY_WAV) is None
+            assert ai_client.get_last_asr_error() == 'rate_limited'
+
+    def test_non_html_403_is_not_mislabeled_as_rate_limit(self):
+        resp = MagicMock(status_code=403, text='{"error":"forbidden"}')
+        with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
+             patch('ai_client.httpx.post', return_value=resp):
+            assert ai_client._transcribe_via_flash(_TINY_WAV) is None
+        assert ai_client.get_last_asr_error() == 'unavailable'
 
 
 class TestSpeechToTextRoute:
@@ -163,7 +192,8 @@ class TestSpeechToTextRoute:
 
     def test_502_when_asr_returns_none(self, client_authenticated, isolate_db):
         with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
-             patch.object(ai_client, 'call_speech_to_text', return_value=None):
+             patch.object(ai_client, 'call_speech_to_text', return_value=None), \
+             patch.object(ai_client, 'get_last_asr_error', return_value=''):
             res = client_authenticated.post(
                 '/api/chat/speech_to_text',
                 data={'audio': (io.BytesIO(_TINY_WAV), 'recording.wav')},
@@ -171,10 +201,10 @@ class TestSpeechToTextRoute:
             assert res.status_code == 502
 
     def test_429_when_waf_rate_limited(self, client_authenticated, isolate_db):
-        """上游 WAF 限流（连续高频调用后 403 HTML）要给出准确的「等一两分钟」提示"""
+        """上游限流要给出准确的稍后重试提示"""
         with patch.object(ai_client.settings, 'ANTLING_API_KEY', 'k'), \
              patch.object(ai_client, 'call_speech_to_text', return_value=None), \
-             patch.object(ai_client, 'LAST_ASR_ERROR', 'rate_limited'):
+             patch.object(ai_client, 'get_last_asr_error', return_value='rate_limited'):
             res = client_authenticated.post(
                 '/api/chat/speech_to_text',
                 data={'audio': (io.BytesIO(_TINY_WAV), 'recording.wav')},

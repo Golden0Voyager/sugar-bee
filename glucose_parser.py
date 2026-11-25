@@ -367,7 +367,7 @@ _CN_DIGITS = {'零': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五':
               '六': 6, '七': 7, '八': 8, '九': 9}
 
 # 时段词 → 小时偏移（只对 12 小时制的小时数生效）
-_DAYPART_OFFSET = {'凌晨': 0, '早上': 0, '早晨': 0, '上午': 0, '中午': 0,
+_DAYPART_OFFSET = {'凌晨': 0, '早上': 0, '早晨': 0, '上午': 0, '中午': 12,
                    '下午': 12, '傍晚': 12, '晚上': 12, '夜里': 12}
 
 # 「6点半」「15:20」「下午三点二十分」；排除「高了一点」「差一点」这类口语
@@ -391,6 +391,8 @@ def _cn_to_int(text):
         tens = _CN_DIGITS.get(tens_part, 1) if tens_part else 1
         ones = _CN_DIGITS.get(ones_part, 0) if ones_part else 0
         return tens * 10 + ones
+    if len(text) == 2 and text.startswith('零'):
+        return _CN_DIGITS.get(text[1])
     if len(text) == 1 and text in _CN_DIGITS:
         return _CN_DIGITS[text]
     return None

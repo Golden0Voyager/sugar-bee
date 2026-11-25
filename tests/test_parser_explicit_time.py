@@ -26,6 +26,13 @@ class TestExtractExplicitTimes:
     def test_afternoon_adds_twelve(self):
         assert _extract_explicit_times("下午3点20分餐后2小时 7.2") == [(15, 20)]
 
+    def test_noon_uses_twelve_hour_clock(self):
+        assert _extract_explicit_times("中午1点血糖6.8") == [(13, 0)]
+        assert _extract_explicit_times("中午12点血糖6.8") == [(12, 0)]
+
+    def test_chinese_minutes_with_leading_zero(self):
+        assert _extract_explicit_times("十点零五血糖6.8") == [(10, 5)]
+
     def test_evening_nine(self):
         assert _extract_explicit_times("晚上9点睡前6.1") == [(21, 0)]
 

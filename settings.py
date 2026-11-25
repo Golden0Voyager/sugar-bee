@@ -655,4 +655,3 @@ def get_ai_system_prompt(user_id: int | None = None) -> str:
     - 血糖特点：
       - 空腹通常在 {glucose_pattern['fasting_range']}，餐后通常在 {glucose_pattern['postmeal_range']}
     """
-

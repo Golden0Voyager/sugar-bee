@@ -239,7 +239,7 @@ def api_day_overview():
         weekday_name = target_date.strftime('%A')
         day_of_month = target_date.day
 
-        # 血糖时间轴：该用户的作息表（没自定义 = 默认 7 个）
+        # 血糖时间轴：该用户的作息表（没自定义 = 默认 6 个）
         today_schedule = glucose_slots.slots_from_user(user_manager.get_user(current_user_id))
 
         c.execute("""

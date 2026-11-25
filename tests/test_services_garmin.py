@@ -828,7 +828,7 @@ class TestPredictionPostExerciseBranches:
         mock_c.fetchone.side_effect = [None, (6.0,), (5.0, '00:30:00', 145, 350, '2024-06-01 07:00:00')]
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c
-        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01')
+        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01', slots=[{'type': '运动后', 'time': '08:45'}])
         assert result is None
 
     @patch('services.prediction_service.AI_AVAILABLE', True)
@@ -840,7 +840,7 @@ class TestPredictionPostExerciseBranches:
         mock_c.fetchone.side_effect = [None, (6.0,), (5.0, '00:30:00', 145, 350, '2024-06-01 07:00:00')]
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c
-        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01')
+        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01', slots=[{'type': '运动后', 'time': '08:45'}])
         assert result is None
 
 

@@ -180,7 +180,9 @@ def update_cgm_enabled():
     关=恢复每日提醒录入。只改这一个开关，预测/导入等其他功能不受影响。"""
     try:
         payload = request.json or {}
-        enabled = bool(payload.get('enabled'))
+        enabled = payload.get('enabled', False)
+        if not isinstance(enabled, bool):
+            return api_error('enabled 必须是 JSON 布尔值 true 或 false', status_code=400)
         user_manager.set_cgm_enabled(user_manager.get_current_user_id(), enabled)
         return api_success(data={'cgm_enabled': 1 if enabled else 0},
                            message='已开启动态血糖仪模式' if enabled else '已关闭动态血糖仪模式')

@@ -149,12 +149,20 @@ def predict_morning_fpg(db, user_id=1, slots=None):
     所有真实入口（首页后台任务、/trigger_prediction、backfill）都已校验；
     这里不再重复查库，避免和调用方的查询混在一起。
 
-    ``slots`` 是用户的作息表（调用方解析好传入）；不传 = 默认 7 个，空腹预测落在 07:15。
+    ``slots`` 是用户的作息表（调用方解析好传入）；不传 = 默认 6 个，空腹预测落在 07:15。
+    明确传入的作息表没有空腹槽位时不预测，不能拿其他槽位的时间冒充空腹时间。
     这里不自己查库：测试用 fetchone.side_effect 精确序列驱动，多一条查询就错位。
     """
     if not AI_AVAILABLE:
         return None
-    fpg_time = glucose_slots.fasting_time(slots)
+    if slots is not None:
+        fpg_slot = glucose_slots.fasting_slot(slots)
+        if (not fpg_slot or not fpg_slot.get('predict', True)
+                or (fpg_slot.get('type') != '空腹' and fpg_slot.get('key') != 'fasting')):
+            return None
+        fpg_time = fpg_slot.get('time') or '07:15'
+    else:
+        fpg_time = glucose_slots.fasting_time(None)
     try:
         now = app_now()
         today_str = now.strftime('%Y-%m-%d')
@@ -365,14 +373,16 @@ def predict_morning_fpg(db, user_id=1, slots=None):
 def predict_post_exercise_glucose(db, user_id=1, target_date=None, force_update=False, slots=None):
     """运动后血糖预测。调用方必须先确认血糖模块已开启。
 
-    ``slots`` 是用户的作息表；不传 = 默认，运动后预测落在 08:45。
+    ``slots`` 是用户的作息表；不传 = 默认 6 个。作息表没有运动后槽位时不预测。
     """
     if not AI_AVAILABLE:
         return None
     if target_date is None:
         target_date = app_today_str()
     exercise_slot = glucose_slots.exercise_slot(slots or glucose_slots.default_slots())
-    exercise_time = (exercise_slot or {}).get('time') or '08:45'
+    if exercise_slot is None or not exercise_slot.get('predict', True):
+        return None
+    exercise_time = exercise_slot['time']
     try:
         c = db.cursor()
         c.execute("SELECT id, is_predicted FROM records WHERE user_id = ? AND DATE(timestamp) = ? AND type = '运动后' AND value > 0", (user_id, target_date))
@@ -514,7 +524,7 @@ def summarize_slot_history(cursor, user_id, target_date, slot_types, days=SLOT_H
 def predict_remaining_glucose_slots(db, user_id=1, target_date=None, force_update=False, slots=None):
     """预测今日剩余时间点血糖。调用方必须先确认血糖模块已开启。
 
-    ``slots`` 是用户的作息表；不传 = 默认 7 个。
+    ``slots`` 是用户的作息表；不传 = 默认 6 个。
     """
     if not AI_AVAILABLE:
         return []

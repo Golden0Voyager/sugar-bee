@@ -47,6 +47,12 @@ class TestCgmRoute:
         assert res.status_code == 200
         assert res.get_json()['data']['cgm_enabled'] == 0
 
+    def test_string_false_is_rejected_instead_of_turning_on(self, client_authenticated, isolate_db):
+        for value in ('false', 'true', 0, 1, None):
+            res = client_authenticated.post('/api/user/cgm', json={'enabled': value})
+            assert res.status_code == 400
+            assert '布尔值' in res.get_json()['message']
+
     def test_migration_restores_dropped_column(self, client_authenticated, isolate_db):
         """旧库缺列时 init_db 迁移自动补列（模拟从老版本升级的路径），开关照常工作"""
         import sqlite3

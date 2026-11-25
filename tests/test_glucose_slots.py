@@ -108,7 +108,7 @@ class TestValidateSlots:
         assert slots[1]['predict'] is False
         assert slots[2]['predict'] is True
         assert slots[2]['icon'] == 'clock' and slots[2]['emoji'] == '⏰'
-        # 同义词按类别从出厂表恢复：默认类别带小抄，自造类别（餐前不在出厂 7 类里）为空
+        # 同义词按类别恢复：默认类别带小抄；餐前不在出厂默认表里，但仍有自己的同义词规则
         assert slots[0]['aliases'] == ['早空腹']
         assert slots[1]['aliases'] == ['早餐后']
         assert slots[2]['aliases'] == []
@@ -154,6 +154,14 @@ class TestValidateSlots:
 
     def test_non_dict_item_rejected(self):
         assert validate_slots(['x'])[1] == '时间点格式不正确'
+
+    def test_predict_requires_real_boolean(self):
+        payload = _custom_payload()
+        for value in ('false', 'true', 0, 1, None):
+            payload[0]['predict'] = value
+            slots, error = validate_slots(payload)
+            assert slots is None
+            assert error == 'predict 必须是布尔值 true 或 false'
 
 
 class TestHelpers:

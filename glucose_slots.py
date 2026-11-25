@@ -217,12 +217,15 @@ def validate_slots(payload):
         seen_keys.add(key)
         seen_times[time_str] = name
         seen_types[slot_type] = name
+        predict = item.get('predict', True)
+        if not isinstance(predict, bool):
+            return None, 'predict 必须是布尔值 true 或 false'
         icon, emoji = _TYPE_ICON.get(slot_type, ('clock', '⏰'))
         # 同义词按类别恢复（含重新加回的运动后），兼容历史变体标签
         slots.append({
             'key': key, 'type': slot_type, 'name': name, 'time': time_str,
             'icon': icon, 'emoji': emoji,
-            'predict': bool(item.get('predict', True)),
+            'predict': predict,
             'aliases': list(TYPE_ALIASES.get(slot_type, ())),
         })
     # 按时刻升序保存与展示：新增槽位固定追加在表尾会让卡片顺序错乱，统一按一天的时间线走
@@ -287,7 +290,7 @@ def cgm_compliance_type(slot):
 
     口径（用户拍板 2026-11-25）：各槽位用自身类别标准——
     空腹/餐前/晚饭前 → 餐前（premeal，数值与 fasting 完全一致 4.4-7.0/6.1）；
-    运动后 → 运动后（4.0-10.0，较宽松避免运动后正常下降被误报低血糖）；
+    运动后 → 运动后（4.0-8.0，下限宽松避免运动后正常下降被误报低血糖）；
     睡前 → 睡前（5.0-8.0，夜间安全比餐后区间更有意义）；
     其余 → 餐后 2 小时。返回值必须是 get_glucose_target 能识别的标准词。
     """

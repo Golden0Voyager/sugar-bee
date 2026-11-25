@@ -53,7 +53,7 @@ def trigger_prediction():
         force_update = data.get('force_update', False)
 
         results = []
-        # 该用户的作息表：预测时间点跟着用户的槽位走（没自定义 = 默认 7 个）
+        # 该用户的作息表：预测时间点跟着用户的槽位走（没自定义 = 默认 6 个）
         user_slots = glucose_slots.slots_from_user(user_manager.get_user(current_user_id))
 
         if prediction_type in ['all', 'fpg', '空腹']:
@@ -421,8 +421,9 @@ def backfill_predictions():
         current_user_id = user_manager.get_current_user_id()
 
         days = request.json.get('days', 30) if request.json else 30
+        user_slots = glucose_slots.slots_from_user(user_manager.get_user(current_user_id))
 
-        result = backfill_post_exercise_predictions(db, current_user_id, days)
+        result = backfill_post_exercise_predictions(db, current_user_id, days, slots=user_slots)
 
         return api_success(
             data=result,

@@ -232,7 +232,7 @@ def get_dashboard_stats(db, user_id, slots=None):
     compliance = int(ok_count / total_glucose * 100) if total_glucose > 0 else None
 
     # === 7. 今日概览 ===
-    # 槽位由调用方传入（app.py 从用户档案解析）；测试/未传时用默认 7 个。
+    # 槽位由调用方传入（app.py 从用户档案解析）；测试/未传时用默认 6 个。
     # 不在这里查库：测试用 MagicMock 游标 + fetchall.side_effect 精确序列，多一条查询就错位。
     today_schedule = slots or glucose_slots.default_slots()
 

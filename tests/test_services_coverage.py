@@ -330,7 +330,7 @@ class TestPredictionPostExerciseDefaultDate:
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c
 
-        result = predict_post_exercise_glucose(mock_db, user_id=1)
+        result = predict_post_exercise_glucose(mock_db, user_id=1, slots=[{'type': '运动后', 'time': '08:45'}])
         assert result == 5.5
 
 

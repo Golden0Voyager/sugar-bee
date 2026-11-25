@@ -782,17 +782,15 @@
         const pending = total - data.completion.measured - data.completion.predicted;
         const now = new Date();
         const nowMinutes = now.getHours() * 60 + now.getMinutes();
-        let missedCount = 0;
+        // 未测数量由服务端按用户槽位统一计算；浏览器只负责给各时间段的进度格上色
+        const missedCount = Math.max(0, Number(data.completion.missed) || 0);
         let barHtml = data.overview.map(s => {
             let cls = '';
             if (s.status === 'measured') cls = 'seg-measured';
             else if (s.status === 'predicted') cls = 'seg-predicted';
             else {
                 const [h, m] = s.time.split(':').map(Number);
-                if (!isToday || nowMinutes >= h * 60 + m) {
-                    cls = 'seg-missed';
-                    missedCount++;
-                }
+                if (!isToday || nowMinutes >= h * 60 + m) cls = 'seg-missed';
             }
             return `<div class="progress-segment ${cls}"></div>`;
         }).join('');
@@ -802,7 +800,7 @@
             progressEl.classList.toggle('past-day', !isToday);
 
             // 进度条下方文字 + 状态胶囊
-            const futurePending = pending - missedCount;
+            const futurePending = Math.max(0, pending - missedCount);
             let footLeft = `<div class="overview-status"><div class="status-inner"><div class="status-label">实测</div><div class="status-count"><span class="count-measured">${data.completion.measured}</span></div></div>`;
             if (data.completion.predicted > 0) footLeft += `<span class="status-badge" style="background:rgba(6,182,212,0.12);color:#0891B2;">✦ 预测 ${data.completion.predicted}</span>`;
             if (CGM_ENABLED) {
@@ -930,7 +928,7 @@
      * 点击时间点槽位，滚动到输入区域并预填类型
      */
     // 长按触发录入，短按提示
-    // 用户作息表（后端按用户档案传入；没自定义 = 默认 7 个）。类型 / 图标 / 时刻都从它读，
+    // 用户作息表（后端按用户档案传入；没自定义 = 默认 6 个）。类型 / 图标 / 时刻都从它读，
     // 不再各写一份。老缓存页面没有这份数据时回落到默认值。
     const GLUCOSE_SLOT_FALLBACK = [
         { key: 'fasting', type: '空腹', name: '空腹', time: '07:15', emoji: '🌅' },
@@ -950,7 +948,7 @@
     const slotIconMap = Object.fromEntries(glucoseSlotDefs.map(s => [s.key, s.emoji || '🩸']));
     const slotTimeMap = Object.fromEntries(glucoseSlotDefs.map(s => [s.key, s.time]));
     // 最近一次概览里各槽位的状态（含实测时刻 measured_at），快速录入改记录时用来预填原时间
-    let lastOverviewSlots = {};
+    let lastOverviewSlots = Object.fromEntries((B.todayOverview || []).map(s => [s.key, s]));
     // 各槽位的预测值/已测值，用于输入框默认值
     const slotPredictions = B.slotPredictions;
 
@@ -2070,7 +2068,7 @@
         const allRecords = [];
 
         // CGM 槽位定义：用于从 CGM 数据中提取对应时间点的血糖值（时刻 = 用户作息表；
-        // 达标口径与首页卡片一致：空腹/晚饭前按空腹，其余按餐后）
+        // 达标口径与首页卡片一致：各槽位使用自身类别的达标标准）
         const cgmSlots = glucoseSlotDefs.map(s => ({
             minutes: parseInt(s.time.split(':')[0], 10) * 60 + parseInt(s.time.split(':')[1], 10),
             type: cgmComplianceType(s)
@@ -5406,18 +5404,21 @@
     let recordSampleRate = 16000;
     let recordTimer = null;
     let isRecognizing = false;
+    let isSpeechBusy = false;
     const MAX_RECORD_MS = 30 * 1000;
     const speechBtn = document.getElementById('speechBtn');
     const aiInput = document.getElementById('aiInput');
 
     function setSpeechBtnState(mode) {
-        // mode: 'idle' 麦克风 | 'recording' 停止（红色律动）| 'busy' 上传中
+        // mode: 'idle' 麦克风 | 'starting' 正在开麦克风 | 'recording' 停止 | 'busy' 上传中
         isRecognizing = mode === 'recording';
-        speechBtn.classList.toggle('active', mode === 'recording');
-        speechBtn.classList.toggle('beat-animation', mode === 'recording');
-        if (mode === 'recording') {
+        isSpeechBusy = mode === 'starting' || mode === 'busy';
+        speechBtn.disabled = isSpeechBusy;
+        speechBtn.classList.toggle('active', isRecognizing);
+        speechBtn.classList.toggle('beat-animation', isRecognizing);
+        if (isRecognizing) {
             speechBtn.innerHTML = '<i class="bi bi-stop-circle-fill"></i>';
-        } else if (mode === 'busy') {
+        } else if (isSpeechBusy) {
             speechBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
         } else {
             speechBtn.innerHTML = '<i class="bi bi-mic-fill"></i>';
@@ -5425,6 +5426,7 @@
     }
 
     async function toggleSpeechRecognition() {
+        if (isSpeechBusy) return;
         if (isRecognizing) {
             await stopRecordingAndRecognize(true);
             return;
@@ -5433,24 +5435,28 @@
             showToast('当前环境不支持录音：需要 HTTPS 或本机地址（localhost）。手机上请等应用上了 HTTPS 后再用', 'warning');
             return;
         }
+        setSpeechBtnState('starting');
         try {
             mediaStream = await navigator.mediaDevices.getUserMedia({
                 audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }
             });
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            recordSampleRate = audioContext.sampleRate;
+            pcmChunks = [];
+            const source = audioContext.createMediaStreamSource(mediaStream);
+            processorNode = audioContext.createScriptProcessor(4096, 1, 1);
+            processorNode.onaudioprocess = (ev) => {
+                pcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+            };
+            source.connect(processorNode);
+            processorNode.connect(audioContext.destination);
         } catch (e) {
+            // 即使麦克风已打开、后续 AudioContext 才失败，也必须立即释放设备
+            teardownRecording();
+            setSpeechBtnState('idle');
             showToast('麦克风不可用：请授权浏览器访问麦克风后重试', 'warning');
             return;
         }
-        audioContext = new (window.AudioContext || window.webkitAudioContext)();
-        recordSampleRate = audioContext.sampleRate;
-        pcmChunks = [];
-        const source = audioContext.createMediaStreamSource(mediaStream);
-        processorNode = audioContext.createScriptProcessor(4096, 1, 1);
-        processorNode.onaudioprocess = (ev) => {
-            pcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
-        };
-        source.connect(processorNode);
-        processorNode.connect(audioContext.destination);
         setSpeechBtnState('recording');
         // 上游限制 30 秒：到点自动停止并识别
         recordTimer = setTimeout(() => {
@@ -5926,7 +5932,7 @@
 
     // ── 血糖测量作息表（槽位编辑器） ──
     // 每行：名称 + 类别（标准词，决定达标标准）+ 时刻 + 是否参与 AI 预测。保存后整表覆盖，
-    // 只影响之后的预测与首页卡片，历史记录不动。没改过的账号 = 默认 7 个。
+    // 只影响之后的预测与首页卡片，历史记录不动。没改过的账号 = 默认 6 个。
     let slotDraft = [];
     let slotDefaults = [];
     let slotTypeOptions = [];
@@ -5935,7 +5941,8 @@
     // 空腹/餐前/晚饭前 → 餐前（数值同空腹）；运动后/睡前 → 各自标准；其余 → 餐后2小时）
     function cgmComplianceType(slot) {
         const t = slot.type || '';
-        if (t === '空腹' || t === '餐前' || slot.key === 'pre_dinner') return '空腹';
+        if (t === '空腹') return '空腹';
+        if (t === '餐前' || t === '晚饭前' || slot.key === 'pre_dinner') return '餐前';
         if (t === '运动后' || t === '睡前') return t;
         return '餐后2小时';
     }

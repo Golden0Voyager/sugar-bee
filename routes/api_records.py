@@ -332,8 +332,9 @@ def add_record():
                     f"3 分钟内已有相同体重记录 (ID: {dup['id']}, 时间: {dup['timestamp']})",
                     status_code=409, error_type="duplicate",
                 )
-        elif value and float(value) > 0 and not _is_truthy(is_predicted) and not _is_truthy(ad_hoc):
-            # 血糖：同用户、同类型、同一天（「其他时间」随手记录的除外，见 ad_hoc）
+        elif (value and float(value) > 0 and not _is_truthy(is_predicted)
+              and not (r_type == '临时' and _is_truthy(ad_hoc))):
+            # 血糖：同用户、同类型、同一天；只有「临时 + ad_hoc」的随手记录可跳过
             c.execute("""SELECT id, timestamp, value
                 FROM records WHERE user_id = ? AND type = ? AND date(timestamp) = date(?)
                 AND is_predicted = 0 AND value > 0 AND systolic_pressure IS NULL AND weight IS NULL

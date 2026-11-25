@@ -44,6 +44,15 @@ class TestAdHocAdd:
         assert r2.status_code == 409
         assert r2.get_json()['error_type'] == 'duplicate'
 
+    def test_ad_hoc_flag_cannot_bypass_regular_slot_duplicate_check(self, client_authenticated, isolate_db):
+        """只有「临时」能绕过同日同类型保护，给空腹私加标记也不行"""
+        base = {'unit': 'mmol/L', 'type': '空腹', 'ad_hoc': True}
+        r1 = client_authenticated.post('/add', json={**base, 'value': 5.5, 'timestamp': _today_hm('07:15')})
+        r2 = client_authenticated.post('/add', json={**base, 'value': 5.9, 'timestamp': _today_hm('09:40')})
+        assert r1.status_code == 200
+        assert r2.status_code == 409
+        assert r2.get_json()['error_type'] == 'duplicate'
+
     def test_ad_hoc_still_rejects_bad_value(self, client_authenticated, isolate_db):
         res = client_authenticated.post('/add', json={'value': 99, 'unit': 'mmol/L', 'type': '临时',
                                                       'timestamp': _today_hm('10:00'), 'ad_hoc': True})
