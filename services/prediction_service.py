@@ -4,6 +4,7 @@ import json
 import re
 import traceback
 
+import glucose_slots
 import settings
 from ai_client import AI_AVAILABLE, call_ai
 from utils.sql_dialect import date_sql, epoch_sql
@@ -139,7 +140,7 @@ def glucose_module_enabled(c, user_id):
     return 'glucose' in modules
 
 
-def predict_morning_fpg(db, user_id=1):
+def predict_morning_fpg(db, user_id=1, slots=None):
     """
     自动预测当天早晨空腹血糖 (FPG)
     基于前一天综合数据：血糖波动、饮食热量、能量平衡、近期趋势、用药情况
@@ -147,9 +148,21 @@ def predict_morning_fpg(db, user_id=1):
     调用方必须先确认血糖模块已开启（用 :func:`glucose_module_enabled`）。
     所有真实入口（首页后台任务、/trigger_prediction、backfill）都已校验；
     这里不再重复查库，避免和调用方的查询混在一起。
+
+    ``slots`` 是用户的作息表（调用方解析好传入）；不传 = 默认 6 个，空腹预测落在 07:15。
+    明确传入的作息表没有空腹槽位时不预测，不能拿其他槽位的时间冒充空腹时间。
+    这里不自己查库：测试用 fetchone.side_effect 精确序列驱动，多一条查询就错位。
     """
     if not AI_AVAILABLE:
         return None
+    if slots is not None:
+        fpg_slot = glucose_slots.fasting_slot(slots)
+        if (not fpg_slot or not fpg_slot.get('predict', True)
+                or (fpg_slot.get('type') != '空腹' and fpg_slot.get('key') != 'fasting')):
+            return None
+        fpg_time = fpg_slot.get('time') or '07:15'
+    else:
+        fpg_time = glucose_slots.fasting_time(None)
     try:
         now = app_now()
         today_str = now.strftime('%Y-%m-%d')
@@ -331,7 +344,7 @@ def predict_morning_fpg(db, user_id=1):
 
 {med_summary}
 
-预测任务：预测今天（{today_str}）早晨 07:15 的空腹血糖值（合理范围 3.5-10.0 mmol/L）。
+预测任务：预测今天（{today_str}）早晨 {fpg_time} 的空腹血糖值（合理范围 3.5-10.0 mmol/L）。
 
 请返回JSON（不要包含 markdown 格式）：
 {{"predicted_value": float, "reasoning": "string (1-2句话)"}}"""
@@ -348,7 +361,7 @@ def predict_morning_fpg(db, user_id=1):
 
         c.execute("DELETE FROM records WHERE user_id = ? AND DATE(timestamp) = ? AND (type IN ('空腹', '早空腹') OR (type LIKE '%空腹%' AND type NOT LIKE '%血压%')) AND is_predicted = 1", (user_id, today_str))
         c.execute("INSERT INTO records (user_id, value, unit, type, notes, timestamp, calories, diet_analysis, is_predicted) VALUES (?, ?, 'mmol/L', '空腹', ?, ?, 0, '', 1)",
-                  (user_id, pred_v, f"AI预测: {result.get('reasoning')}", f"{today_str} 07:15:00"))
+                  (user_id, pred_v, f"AI预测: {result.get('reasoning')}", f"{today_str} {fpg_time}:00"))
         db.commit()
         print(f"✓ FPG 预测: {pred_v} mmol/L ({today_str})")
 
@@ -357,12 +370,19 @@ def predict_morning_fpg(db, user_id=1):
         traceback.print_exc()
 
 
-def predict_post_exercise_glucose(db, user_id=1, target_date=None, force_update=False):
-    """运动后血糖预测。调用方必须先确认血糖模块已开启。"""
+def predict_post_exercise_glucose(db, user_id=1, target_date=None, force_update=False, slots=None):
+    """运动后血糖预测。调用方必须先确认血糖模块已开启。
+
+    ``slots`` 是用户的作息表；不传 = 默认 6 个。作息表没有运动后槽位时不预测。
+    """
     if not AI_AVAILABLE:
         return None
     if target_date is None:
         target_date = app_today_str()
+    exercise_slot = glucose_slots.exercise_slot(slots or glucose_slots.default_slots())
+    if exercise_slot is None or not exercise_slot.get('predict', True):
+        return None
+    exercise_time = exercise_slot['time']
     try:
         c = db.cursor()
         c.execute("SELECT id, is_predicted FROM records WHERE user_id = ? AND DATE(timestamp) = ? AND type = '运动后' AND value > 0", (user_id, target_date))
@@ -393,7 +413,7 @@ def predict_post_exercise_glucose(db, user_id=1, target_date=None, force_update=
                 # 先删该日全部旧预测再插入：历史版本可能堆过多条同槽预测，
                 # 只 UPDATE 第一条的话其余永远晾在库里重复显示
                 c.execute("DELETE FROM records WHERE user_id = ? AND DATE(timestamp) = ? AND type = '运动后' AND is_predicted = 1", (user_id, target_date))
-                c.execute("INSERT INTO records (user_id, value, unit, type, notes, timestamp, is_predicted) VALUES (?, ?, 'mmol/L', '运动后', ?, ?, 1)", (user_id, pred_v, f"AI预测: {result.get('reasoning')}", f"{target_date} 08:45:00"))
+                c.execute("INSERT INTO records (user_id, value, unit, type, notes, timestamp, is_predicted) VALUES (?, ?, 'mmol/L', '运动后', ?, ?, 1)", (user_id, pred_v, f"AI预测: {result.get('reasoning')}", f"{target_date} {exercise_time}:00"))
                 db.commit()
                 return pred_v
     except Exception as e:
@@ -403,8 +423,8 @@ def predict_post_exercise_glucose(db, user_id=1, target_date=None, force_update=
     return None
 
 
-def backfill_post_exercise_predictions(db, user_id=1, days=30):
-    """批量回溯补全过去 N 天的运动后血糖预测"""
+def backfill_post_exercise_predictions(db, user_id=1, days=30, slots=None):
+    """批量回溯补全过去 N 天的运动后血糖预测（``slots`` 为用户作息表，不传 = 默认）"""
     results = {'success': 0, 'skipped': 0, 'error': 0}
     try:
         # 血糖模块没开就不要回溯——否则会给非血糖用户补出一堆假血糖
@@ -415,7 +435,7 @@ def backfill_post_exercise_predictions(db, user_id=1, days=30):
         for i in range(days):
             target_date = (now - datetime.timedelta(days=i)).strftime('%Y-%m-%d')
             try:
-                pred = predict_post_exercise_glucose(db, user_id, target_date=target_date)
+                pred = predict_post_exercise_glucose(db, user_id, target_date=target_date, slots=slots)
                 if pred:
                     results['success'] += 1
                 else:
@@ -501,8 +521,11 @@ def summarize_slot_history(cursor, user_id, target_date, slot_types, days=SLOT_H
     return summary
 
 
-def predict_remaining_glucose_slots(db, user_id=1, target_date=None, force_update=False):
-    """预测今日剩余时间点血糖。调用方必须先确认血糖模块已开启。"""
+def predict_remaining_glucose_slots(db, user_id=1, target_date=None, force_update=False, slots=None):
+    """预测今日剩余时间点血糖。调用方必须先确认血糖模块已开启。
+
+    ``slots`` 是用户的作息表；不传 = 默认 6 个。
+    """
     if not AI_AVAILABLE:
         return []
     if target_date is None:
@@ -518,14 +541,8 @@ def predict_remaining_glucose_slots(db, user_id=1, target_date=None, force_updat
         if not measured:
             return 'no_measured'
 
-        # 定义所有时间槽
-        all_slots = [
-            {'type': '早餐后2小时', 'time': '11:00:00'},
-            {'type': '午餐后2小时', 'time': '14:30:00'},
-            {'type': '晚饭前', 'time': '17:30:00'},
-            {'type': '晚餐后2小时', 'time': '20:00:00'},
-            {'type': '睡前', 'time': '22:00:00'}
-        ]
+        # 定义所有时间槽：用户作息表里参与预测的槽位（空腹/运动后由各自的预测函数处理）
+        all_slots = glucose_slots.prediction_slots(slots or glucose_slots.default_slots())
 
         # 找出缺失的槽位（只看实测记录，已有预测的可以覆盖）
         c.execute("""SELECT type FROM records

@@ -61,7 +61,7 @@ class TestDashboardSlotMatching:
     @patch('services.dashboard_service.UserManager')
     @patch('services.dashboard_service.settings')
     def test_slot_all_matches(self, mock_settings, mock_um):
-        """所有 7 个时间槽都有实测匹配记录，覆盖 L220-228"""
+        """全部 6 个默认时间槽都有实测匹配记录（另含一条运动后记录，已不占槽位），覆盖 L220-228"""
         from services.dashboard_service import get_dashboard_stats
         mock_um_instance = mock_um.return_value
         mock_um_instance.get_user_config.return_value = {'name': '测试', 'height': 170}
@@ -94,7 +94,7 @@ class TestDashboardSlotMatching:
         result = get_dashboard_stats(mock_db, user_id=1)
         overview = {s['key']: s for s in result['today_overview']}
         assert overview['fasting']['value'] == 5.5
-        assert overview['post_exercise']['value'] == 7.0
+        assert 'post_exercise' not in overview   # 运动后已移出出厂默认
         assert overview['post_breakfast']['value'] == 8.5
         assert overview['post_lunch']['value'] == 7.8
         assert overview['pre_dinner']['value'] == 6.0
@@ -330,7 +330,7 @@ class TestPredictionPostExerciseDefaultDate:
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c
 
-        result = predict_post_exercise_glucose(mock_db, user_id=1)
+        result = predict_post_exercise_glucose(mock_db, user_id=1, slots=[{'type': '运动后', 'time': '08:45'}])
         assert result == 5.5
 
 

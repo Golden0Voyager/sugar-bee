@@ -804,7 +804,8 @@ def _init_db_postgres():
                 app_emoji TEXT,
                 app_tagline TEXT,
                 persona TEXT,
-                garmin_sync_days INTEGER DEFAULT 30
+                garmin_sync_days INTEGER DEFAULT 30,
+                glucose_slots TEXT
             )
         ''')
 
@@ -816,6 +817,14 @@ def _init_db_postgres():
         # Garmin 同步天数（每个用户可自定义，30~240）
         with contextlib.suppress(Exception):
             c.execute('ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS garmin_sync_days INTEGER DEFAULT 30')
+
+        # 血糖测量作息表（JSON 数组，空 = 默认 6 个槽位）
+        with contextlib.suppress(Exception):
+            c.execute('ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS glucose_slots TEXT')
+
+        # 动态血糖仪开关（1=开：槽位血糖由导入的 CGM 清单自动回填，不再提醒手动录入）
+        with contextlib.suppress(Exception):
+            c.execute('ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS cgm_enabled INTEGER DEFAULT 0')
 
         # 体成分字段:对已存在的线上库补列(CREATE TABLE IF NOT EXISTS 对老库无效)
         for col_name, col_type in [
@@ -1117,7 +1126,9 @@ def _init_db_sqlite():
             app_name TEXT,
             app_emoji TEXT,
             app_tagline TEXT,
-            persona TEXT)''')
+            persona TEXT,
+            garmin_sync_days INTEGER DEFAULT 30,
+            glucose_slots TEXT)''')
 
         # 用户档案表迁移：目标体重（按用户存储，避免全局污染）
         with contextlib.suppress(sqlite3.OperationalError):
@@ -1136,6 +1147,14 @@ def _init_db_sqlite():
         # 用户档案表迁移：Garmin 同步天数（30~240，默认 30）
         with contextlib.suppress(sqlite3.OperationalError):
             c.execute("ALTER TABLE user_profiles ADD COLUMN garmin_sync_days INTEGER DEFAULT 30")
+
+        # 用户档案表迁移：血糖测量作息表（JSON 数组，空 = 默认 6 个槽位）
+        with contextlib.suppress(sqlite3.OperationalError):
+            c.execute("ALTER TABLE user_profiles ADD COLUMN glucose_slots TEXT")
+
+        # 用户档案表迁移：动态血糖仪开关（默认关闭）
+        with contextlib.suppress(sqlite3.OperationalError):
+            c.execute("ALTER TABLE user_profiles ADD COLUMN cgm_enabled INTEGER DEFAULT 0")
 
         # 用户表迁移
         with contextlib.suppress(sqlite3.OperationalError):

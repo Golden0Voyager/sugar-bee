@@ -3,10 +3,12 @@ import uuid
 
 from flask import Blueprint, Response, jsonify, request, session, stream_with_context
 
+import ai_client
 import settings
 from ai_client import CHAT_AVAILABLE, call_chat_stream
 from utils.auth import login_required
 from utils.db import get_db
+from utils.responses import api_error, api_success
 from utils.sql_dialect import interval_sql
 from utils.timezone import now as app_now
 
@@ -191,3 +193,36 @@ def chat_delete_session(session_id):
     db.execute("DELETE FROM chat_messages WHERE user_id = ? AND session_id = ?", (user_id, session_id))
     db.commit()
     return jsonify({'status': 'success', 'message': "Deleted"})
+
+
+@bp_chat.route('/speech_to_text', methods=['POST'])
+@login_required
+def speech_to_text():
+    """把录音 WAV 交给蚂蚁百灵 ASR 转成文字（首页「语音」按钮）。
+
+    上游限制：仅支持 wav/mp3，单文件 ≤10MB、时长 ≤30 秒——前端录音时已控制，
+    这里再校验大小与扩展名，防直发请求绕过。
+    """
+    if not getattr(settings, 'ANTLING_API_KEY', ''):
+        return api_error('语音识别未配置密钥：请在服务器 .env 里设置 ANTLING_API_KEY 后重启应用', status_code=503)
+
+    file = request.files.get('audio')
+    if file is None or not file.filename:
+        return api_error('没有收到录音文件', status_code=400)
+
+    filename = (file.filename or '').lower()
+    if not filename.endswith(('.wav', '.mp3')):
+        return api_error('只支持 wav/mp3 录音文件', status_code=400)
+
+    wav_bytes = file.read()
+    if not wav_bytes:
+        return api_error('录音内容为空', status_code=400)
+    if len(wav_bytes) > settings.ANTLING_ASR_MAX_BYTES:
+        return api_error('录音超过 10MB 上限，请缩短时长后重试', status_code=413)
+
+    text = ai_client.call_speech_to_text(wav_bytes, filename=file.filename)
+    if text is None:
+        if ai_client.get_last_asr_error() == 'rate_limited':
+            return api_error('语音服务被临时限流（短时间内调用过多），请过几分钟再试', status_code=429)
+        return api_error('语音识别服务暂不可用或没有识别到内容，请稍后再试或改用键盘输入', status_code=502)
+    return api_success(data={'text': text}, message='语音识别成功')

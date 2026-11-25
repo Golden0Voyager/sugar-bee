@@ -245,7 +245,7 @@ class TestPredictPostExerciseGlucose:
         mock_c.fetchone.side_effect = [None, None]
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c
-        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01')
+        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01', slots=[{'type': '运动后', 'time': '08:45'}])
         assert result is None
 
     @patch('services.prediction_service.AI_AVAILABLE', True)
@@ -256,7 +256,7 @@ class TestPredictPostExerciseGlucose:
         mock_c.fetchone.side_effect = [None, (6.0,)]
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c
-        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01')
+        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01', slots=[{'type': '运动后', 'time': '08:45'}])
         assert result is None
 
     @patch('services.prediction_service.AI_AVAILABLE', True)
@@ -272,7 +272,7 @@ class TestPredictPostExerciseGlucose:
         ]
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c
-        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01')
+        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01', slots=[{'type': '运动后', 'time': '08:45'}])
         assert result == 5.2
         mock_db.commit.assert_called()
 
@@ -284,7 +284,7 @@ class TestPredictPostExerciseGlucose:
         mock_c.fetchone.return_value = (1, False)
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c
-        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01')
+        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01', slots=[{'type': '运动后', 'time': '08:45'}])
         assert result is None
         mock_ai.assert_not_called()
 
@@ -301,7 +301,7 @@ class TestPredictPostExerciseGlucose:
         ]
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c
-        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01', force_update=True)
+        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01', force_update=True, slots=[{'type': '运动后', 'time': '08:45'}])
         assert result == 5.5
 
 
@@ -678,7 +678,7 @@ class TestDashboardStats:
         mock_db.cursor.return_value = mock_c
 
         result = get_dashboard_stats(mock_db, user_id=1)
-        assert result['compliance'] == 0
+        assert result['compliance'] is None  # 无数据 = None，前端显示「暂无数据」
 
     @patch('services.dashboard_service.UserManager')
     @patch('services.dashboard_service.settings')

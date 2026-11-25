@@ -8,8 +8,6 @@
 import sqlite3
 import tempfile
 
-import pytest
-
 
 def _make_um():
     """建一个带 garmin_sync_days 列的临时库，返回 UserManager。"""
@@ -45,6 +43,8 @@ def _make_um():
             app_tagline TEXT,
             persona TEXT,
             garmin_sync_days INTEGER DEFAULT 30,
+            glucose_slots TEXT,
+            cgm_enabled INTEGER DEFAULT 0,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );

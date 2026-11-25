@@ -74,6 +74,17 @@ class TestPredictMorningFpgExtended:
         assert result is None
 
     @patch('services.prediction_service.AI_AVAILABLE', True)
+    def test_skips_when_user_removed_or_disabled_fasting_slot(self):
+        from services.prediction_service import predict_morning_fpg
+        for slots in (
+                [{'key': 'bedtime', 'type': '睡前', 'time': '22:00'}],
+                [{'key': 'fasting', 'type': '空腹', 'time': '07:15', 'predict': False}]):
+            mock_db = MagicMock()
+            result = predict_morning_fpg(mock_db, user_id=1, slots=slots)
+            assert result is None
+            mock_db.cursor.assert_not_called()
+
+    @patch('services.prediction_service.AI_AVAILABLE', True)
     @patch('services.prediction_service.call_ai')
     @patch('services.prediction_service.settings.load_config')
     @patch('services.prediction_service.settings.calculate_bmr')
@@ -137,6 +148,18 @@ class TestPredictPostExerciseExtended:
         assert result is None
 
     @patch('services.prediction_service.AI_AVAILABLE', True)
+    def test_skips_when_exercise_slot_is_missing_or_disabled(self):
+        from services.prediction_service import predict_post_exercise_glucose
+        for slots in (
+                None,
+                [{'key': 'fasting', 'type': '空腹', 'time': '07:15'}],
+                [{'key': 'post_exercise', 'type': '运动后', 'time': '08:45', 'predict': False}]):
+            mock_db = MagicMock()
+            result = predict_post_exercise_glucose(mock_db, user_id=1, slots=slots)
+            assert result is None
+            mock_db.cursor.assert_not_called()
+
+    @patch('services.prediction_service.AI_AVAILABLE', True)
     @patch('services.prediction_service.call_ai')
     def test_invalid_prediction_value(self, mock_ai):
         from services.prediction_service import predict_post_exercise_glucose
@@ -149,7 +172,7 @@ class TestPredictPostExerciseExtended:
         ]
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c
-        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01')
+        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01', slots=[{'type': '运动后', 'time': '08:45'}])
         assert result is None
 
     @patch('services.prediction_service.AI_AVAILABLE', True)
@@ -165,7 +188,7 @@ class TestPredictPostExerciseExtended:
         ]
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c
-        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01')
+        result = predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01', slots=[{'type': '运动后', 'time': '08:45'}])
         assert result is None
 
     @patch('services.prediction_service.AI_AVAILABLE', True)
@@ -182,7 +205,7 @@ class TestPredictPostExerciseExtended:
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c
         with pytest.raises(Exception, match='429'):
-            predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01')
+            predict_post_exercise_glucose(mock_db, user_id=1, target_date='2024-06-01', slots=[{'type': '运动后', 'time': '08:45'}])
 
 
 class TestBackfillExtended:
@@ -328,7 +351,7 @@ class TestDashboardStatsExtended:
         result = get_dashboard_stats(mock_db, user_id=1)
         assert 'compliance' in result
         assert 'today_overview' in result
-        assert len(result['today_overview']) == 7
+        assert len(result['today_overview']) == 6
 
     @patch('services.dashboard_service.UserManager')
     @patch('services.dashboard_service.settings')
@@ -512,3 +535,8 @@ class TestPredictionRoutesExtended:
             result = client_authenticated.post('/backfill_predictions', json={'days': 7})
             assert result.status_code == 200
             assert result.json['data']['success'] == 5
+            args, kwargs = mock_backfill.call_args
+            assert args[0] is mock_db
+            assert args[2] == 7
+            assert len(kwargs['slots']) == 6
+            assert all(slot['type'] != '运动后' for slot in kwargs['slots'])

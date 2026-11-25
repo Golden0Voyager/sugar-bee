@@ -1,7 +1,14 @@
 
 import datetime
+import os
+
+from dotenv import load_dotenv
 
 from utils.timezone import now as app_now
+
+# 注意：app.py 是先 import settings、后执行自己的 load_dotenv(override=True)，
+# 所以这里必须先加载一次 .env（不覆盖已有环境变量），模块级的 os.getenv 才能读到值
+load_dotenv()
 
 CONFIG_FILE = "user_config.json"
 
@@ -24,6 +31,18 @@ AI_PROVIDER_ORDER = ['intern', 'sensenova', 'agnes', 'modelscope']
 AI_TASK_PROVIDER_ORDER = {
     'vision': ['modelscope', 'intern', 'sensenova', 'agnes'],
 }
+
+# ===== 语音识别（蚂蚁百灵 Ant Ling，OpenAI 兼容 audio/transcriptions 协议）=====
+# 首页「语音」按钮把录音转成文字；上游只收 wav/mp3，单文件 ≤10MB、时长 ≤30 秒。
+# key 在 .env 里配 ANTLING_API_KEY；若 key 来自转售平台，再配 ANTLING_BASE_URL 指向其网关。
+ANTLING_API_KEY = os.getenv('ANTLING_API_KEY', '')
+ANTLING_BASE_URL = os.getenv('ANTLING_BASE_URL', 'https://api.ant-ling.com').rstrip('/')
+# 主路：Ming-3.0-audio-flash 逐字转写（数字直接出阿拉伯数字，2026-11-24 四组对比胜出）；
+# 兑底：Ming-3.0-asr-tiny 官方 transcriptions 接口（主路失败/空输出时自动降级）。均可配。
+ANTLING_TRANSCRIBE_MODEL = os.getenv('ANTLING_TRANSCRIBE_MODEL', 'Ming-3.0-audio-flash')
+ANTLING_ASR_MODEL = os.getenv('ANTLING_ASR_MODEL', 'Ming-3.0-asr-tiny')
+ANTLING_ASR_MAX_BYTES = 10 * 1024 * 1024
+ANTLING_ASR_MAX_SECONDS = 30
 
 AI_PROVIDERS = {
     # 书生·端砚(上海 AI 实验室,测试期免费额度按月发放)
@@ -174,10 +193,11 @@ GLUCOSE_TARGETS = {
         'optimal_max': 7.0,
         'name': '睡前血糖'
     },
-    # 运动后血糖标准（较宽松，避免低血糖）
+    # 运动后血糖标准：下限 4.0 宽松（避免运动后正常回落被误报低血糖）；
+    # 上限 8.0（2026-11-25 用户拍板收紧，两年 45 条真实运动后读数最高 8.2，10.0 太松）
     'post_exercise': {
         'min': 4.0,
-        'max': 10.0,
+        'max': 8.0,
         'optimal_max': 8.0,
         'name': '运动后血糖'
     },
@@ -635,8 +655,3 @@ def get_ai_system_prompt(user_id: int | None = None) -> str:
     - 血糖特点：
       - 空腹通常在 {glucose_pattern['fasting_range']}，餐后通常在 {glucose_pattern['postmeal_range']}
     """
-
-DAILY_ROUTINE = """
-    【血糖测量时间点】
-    - 07:15 空腹 | 08:45 运动后 | 11:00 早餐后2小时 | 14:30 午餐后2小时 | 17:30 晚饭前 | 20:00 晚餐后2小时 | 22:00 睡前
-"""

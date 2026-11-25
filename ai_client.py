@@ -19,6 +19,8 @@
 
 import base64
 import os
+import re
+import threading
 import time
 
 import httpx
@@ -266,3 +268,128 @@ def call_chat_stream(messages):
             print(f"⚠ {config['name']} {model} 未返回任何内容,继续降级")
 
     raise last_error if last_error else Exception("未配置聊天 AI 服务,请设置任一 AI 供应商的 API Key")
+
+
+# ========== 语音识别（蚂蚁百灵 Ant Ling） ==========
+
+# 上游 API 前有反爬 WAF：短时间高频调用会返回 403 HTML（冷却约 1-2 分钟自动恢复）。
+# 家庭日常用量远够不到阈值（当日基准测试连打十几次才触发）；路由层会据此给出准确的提示。
+_ASR_STATE = threading.local()
+
+
+def get_last_asr_error():
+    """返回当前请求线程内最近一次 ASR 错误，避免并发请求互相覆盖。"""
+    return getattr(_ASR_STATE, 'error', '')
+
+
+def _set_asr_error(error):
+    _ASR_STATE.error = error
+
+
+def _clean_transcript(text):
+    """清洗 audio-flash 的转写输出：去掉首部语言标签前缀（如「Chinese\t」）与首尾空白"""
+    text = (text or '').strip()
+    if re.match(r'^[A-Za-z]{2,}\t', text):
+        text = text.split('\t', 1)[1].strip()
+    return text
+
+
+def _audio_mime(filename):
+    """按实际扩展名给音频贴 mime 标签：上游只收 wav/mp3，标签必须跟内容一致"""
+    return 'audio/mpeg' if (filename or '').lower().endswith('.mp3') else 'audio/wav'
+
+
+def _audio_format(filename):
+    """OpenAI 兼容 input_audio 的格式名是 mp3，不是 MIME 子类型 mpeg。"""
+    return 'mp3' if (filename or '').lower().endswith('.mp3') else 'wav'
+
+
+def _record_asr_http_error(resp, channel):
+    body = resp.text or ''
+    is_waf_html = resp.status_code == 403 and body.lstrip().lower().startswith(('<!doctype', '<html'))
+    if resp.status_code == 429 or is_waf_html:
+        _set_asr_error('rate_limited')
+        print(f'[ASR·{channel}] 上游临时限流，请过几分钟再试')
+    else:
+        _set_asr_error('unavailable')
+        print(f'[ASR·{channel}] 上游返回 {resp.status_code}: {body[:200]}')
+
+
+def _transcribe_via_flash(wav_bytes, filename='recording.wav'):
+    """主路：Ming-3.0-audio-flash 逐字转写（chat 接口传音频）。
+    实测对比 asr-tiny 的优势：数字直接出阿拉伯数字、口语保真度更高、费用更低。"""
+    api_key = getattr(settings, 'ANTLING_API_KEY', '')
+    base_url = getattr(settings, 'ANTLING_BASE_URL', 'https://api.ant-ling.com')
+    model = getattr(settings, 'ANTLING_TRANSCRIBE_MODEL', 'Ming-3.0-audio-flash')
+    b64 = base64.b64encode(wav_bytes).decode()
+    resp = httpx.post(
+        f'{base_url}/v1/chat/completions',
+        headers={'Authorization': f'Bearer {api_key}'},
+        json={
+            'model': model,
+            'temperature': 0,
+            'messages': [{
+                'role': 'user',
+                'content': [
+                    {'type': 'text', 'text':
+                        '请逐字转写这段语音的全部内容，保持原话，数字用阿拉伯数字，'
+                        '不要总结、不要增删，不要输出语言标签或任何说明。'},
+                    {'type': 'input_audio', 'input_audio': {'data': b64, 'format': _audio_format(filename)}},
+                ],
+            }],
+        },
+        timeout=90.0,
+    )
+    if resp.status_code != 200:
+        _record_asr_http_error(resp, 'flash')
+        return None
+    content = resp.json()['choices'][0]['message']['content']
+    return _clean_transcript(content) or None
+
+
+def _transcribe_via_asr_tiny(wav_bytes, filename='recording.wav', language='zh'):
+    """兑底：Ming-3.0-asr-tiny 官方 transcriptions 接口（wav/mp3、≤10MB、≤30 秒）。"""
+    api_key = getattr(settings, 'ANTLING_API_KEY', '')
+    base_url = getattr(settings, 'ANTLING_BASE_URL', 'https://api.ant-ling.com')
+    model = getattr(settings, 'ANTLING_ASR_MODEL', 'Ming-3.0-asr-tiny')
+    files = {'file': (filename, wav_bytes, _audio_mime(filename))}
+    data = {'model': model, 'response_format': 'json'}
+    if language:
+        data['language'] = language
+    resp = httpx.post(
+        f'{base_url}/v1/audio/transcriptions',
+        headers={'Authorization': f'Bearer {api_key}'},
+        files=files,
+        data=data,
+        timeout=30.0,
+    )
+    if resp.status_code != 200:
+        _record_asr_http_error(resp, 'tiny')
+        return None
+    return (resp.json().get('text') or '').strip() or None
+
+
+def call_speech_to_text(wav_bytes, filename='recording.wav', language='zh'):
+    """语音转文字：主走 audio-flash 逐字转写，失败/空输出时自动降级 asr-tiny。
+
+    未配置 ANTLING_API_KEY 或两条路都失败时返回 None，由路由层转成用户可读的提示。
+    """
+    _set_asr_error('')
+    api_key = getattr(settings, 'ANTLING_API_KEY', '')
+    if not api_key:
+        print('[ASR] 未配置 ANTLING_API_KEY，跳过语音识别')
+        return None
+
+    try:
+        text = _transcribe_via_flash(wav_bytes, filename=filename)
+        if text:
+            return text
+        print('[ASR·flash] 无输出，降级 asr-tiny')
+    except Exception as e:
+        print(f'[ASR·flash] 请求失败，降级 asr-tiny: {str(e)[:120]}')
+
+    try:
+        return _transcribe_via_asr_tiny(wav_bytes, filename=filename, language=language)
+    except Exception as e:
+        print(f'[ASR·tiny] 请求失败: {str(e)[:120]}')
+        return None

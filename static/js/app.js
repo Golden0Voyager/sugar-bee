@@ -8,6 +8,8 @@
     const ACTIVE_MODULES = new Set(B.activeModules);
     // 是否管理员（后端按 SUGAR_BEE_ADMIN_USERS 判定）：切换用户等调试入口只对管理员开放
     const IS_ADMIN = B.isAdmin;
+    // 动态血糖仪开关：开=槽位血糖由导入的 CGM 清单自动回填，未测不再标红催录入
+    const CGM_ENABLED = !!B.cgmEnabled;
     // 所有健康趋势图共用一套视觉语言；医学阈值和数据筛选仍在各图表内维护。
     const IS_MOBILE = window.innerWidth <= 480;
     const CHART_FONT_FAMILY = "'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
@@ -17,15 +19,16 @@
     };
     const CHART_REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     Chart.defaults.font.family = CHART_FONT_FAMILY;
-    Chart.defaults.font.size = IS_MOBILE ? 11 : 12;
+    // 11/12px 的轴标签与图例对老人太小，统一提到 13px
+    Chart.defaults.font.size = 13;
     Chart.defaults.color = CHART_COLORS.text;
-    Chart.defaults.plugins.legend.labels.font = { size: IS_MOBILE ? 11 : 12, family: CHART_FONT_FAMILY, weight: '500' };
+    Chart.defaults.plugins.legend.labels.font = { size: 13, family: CHART_FONT_FAMILY, weight: '500' };
     Chart.defaults.plugins.legend.labels.boxWidth = 10;
     Chart.defaults.plugins.legend.labels.boxHeight = 10;
     Chart.defaults.plugins.legend.labels.usePointStyle = true;
-    Chart.defaults.scale.ticks.font = { size: IS_MOBILE ? 10 : 11, family: CHART_FONT_FAMILY };
+    Chart.defaults.scale.ticks.font = { size: 12, family: CHART_FONT_FAMILY };
     Chart.defaults.scale.ticks.padding = IS_MOBILE ? 4 : 8;
-    Chart.defaults.scale.title.font = { size: 11, family: CHART_FONT_FAMILY, weight: '600' };
+    Chart.defaults.scale.title.font = { size: 12, family: CHART_FONT_FAMILY, weight: '600' };
     Chart.defaults.scale.ticks.maxTicksLimit = IS_MOBILE ? 6 : 10;
     Chart.defaults.aspectRatio = IS_MOBILE ? 1.35 : 2.4;
     // CSS 与 Chart.js 使用同一个比例来源，七类图表在桌面和手机上高度一致。
@@ -461,7 +464,12 @@
             // 血糖
             if (document.getElementById('glucose-stats')) {
             document.querySelector('#glucose-stats h6').innerHTML = `<i class="bi bi-droplet-fill me-2"></i>血糖监测（${label}）`;
-            document.querySelector('#glucose-stats .badge').textContent = `达标率 ${d.glucose.compliance}%`;
+            const badgeEl = document.querySelector('#glucose-stats .badge');
+            if (badgeEl) {
+                const noData = d.glucose.compliance === null || d.glucose.compliance === undefined;
+                badgeEl.textContent = noData ? '近7天暂无血糖数据' : `达标率 ${d.glucose.compliance}%`;
+                badgeEl.className = noData ? 'badge bg-secondary-subtle text-secondary' : 'badge bg-primary-subtle text-primary';
+            }
             const gCols = document.querySelectorAll('#glucose-stats .col-6');
             function setGlucoseValue(col, val) {
                 const el = col.querySelector('.fs-4');
@@ -699,7 +707,39 @@
         else if (type === 'weight') _renderWeightItem();
     }
 
+    // 今日一句话结论（首页首屏 + 刷新共用）：实测带达标判定，空数据温和提示
+    function renderOverviewConclusion(slots, isToday) {
+        const conclusionEl = document.getElementById('overviewConclusion');
+        if (!conclusionEl) return;
+        slots = slots || [];
+        const measuredOnes = slots.filter(s => s.status === 'measured' && s.value);
+        let cHtml = '';
+        if (measuredOnes.length) {
+            const last = measuredOnes[measuredOnes.length - 1];
+            const verdict = last.compliance === 'optimal'
+                ? '<span class="text-success fw-bold">达标 ✅</span>'
+                : last.compliance === 'high'
+                    ? '<span class="text-danger fw-bold">偏高 ⚠️</span>'
+                    : last.compliance === 'low'
+                        ? '<span class="text-danger fw-bold">偏低 ⚠️</span>'
+                        : '<span class="text-warning fw-bold">在目标范围内</span>';
+            const when = last.measured_at ? `（${last.measured_at} 测）` : '';
+            cHtml = `🩸 最近一次实测：<strong>${escapeHtml(last.name)} ${last.value.toFixed(1)}</strong> mmol/L ${when} ${verdict}`;
+        } else if (slots.some(s => s.status === 'predicted')) {
+            cHtml = '✦ 已生成今天的 AI 预测；实测后会自动比对并更新';
+        } else {
+            cHtml = isToday
+                ? (CGM_ENABLED
+                    ? '今天还没有血糖数据；会从导入的 CGM 自动回填，也可长按上面的格子手动录入'
+                    : '今天还没有血糖记录，长按上面的格子即可录入')
+                : '这一天没有血糖记录';
+        }
+        conclusionEl.innerHTML = cHtml;
+        conclusionEl.classList.remove('d-none');
+    }
+
     function renderOverview(data) {
+        lastOverviewSlots = Object.fromEntries((data.overview || []).map(s => [s.key, s]));
         const isToday = data.date === todayStr;
         document.getElementById('overviewTitle').textContent = isToday ? '今日概览' : '旧日重温';
         document.getElementById('overviewNext').style.display = isToday ? 'none' : 'flex';
@@ -708,6 +748,9 @@
         const parts = data.date.split('-');
         document.getElementById('miniCalMonth').textContent = parseInt(parts[1]) + '月';
         document.getElementById('miniCalDay').textContent = parseInt(parts[2]);
+
+        // 今日一句话结论：老人最关心的「今天血糖怎么样」；空数据时温和提示，不用 0%/未测制造焦虑
+        renderOverviewConclusion(data.overview, isToday);
 
         // 血糖时间轴
         const slotsHtml = data.overview.map(s => {
@@ -726,8 +769,8 @@
             return `<div class="text-center glucose-slot slot-${s.status}" data-slot-key="${s.key}" style="cursor:pointer;">
                 <div class="mb-1 slot-icon">${s.icon}</div>
                 <div class="fw-bold slot-value">${valueHtml}</div>
-                <div class="text-muted slot-name">${s.name}</div>
-                <div class="text-muted slot-time">${s.time}</div>
+                <div class="text-muted slot-name">${escapeHtml(s.name)}</div>
+                <div class="text-muted slot-time">${escapeHtml(s.time)}</div>
             </div>`;
         }).join('');
 
@@ -739,17 +782,15 @@
         const pending = total - data.completion.measured - data.completion.predicted;
         const now = new Date();
         const nowMinutes = now.getHours() * 60 + now.getMinutes();
-        let missedCount = 0;
+        // 未测数量由服务端按用户槽位统一计算；浏览器只负责给各时间段的进度格上色
+        const missedCount = Math.max(0, Number(data.completion.missed) || 0);
         let barHtml = data.overview.map(s => {
             let cls = '';
             if (s.status === 'measured') cls = 'seg-measured';
             else if (s.status === 'predicted') cls = 'seg-predicted';
             else {
                 const [h, m] = s.time.split(':').map(Number);
-                if (!isToday || nowMinutes >= h * 60 + m) {
-                    cls = 'seg-missed';
-                    missedCount++;
-                }
+                if (!isToday || nowMinutes >= h * 60 + m) cls = 'seg-missed';
             }
             return `<div class="progress-segment ${cls}"></div>`;
         }).join('');
@@ -759,15 +800,21 @@
             progressEl.classList.toggle('past-day', !isToday);
 
             // 进度条下方文字 + 状态胶囊
-            const futurePending = pending - missedCount;
+            const futurePending = Math.max(0, pending - missedCount);
             let footLeft = `<div class="overview-status"><div class="status-inner"><div class="status-label">实测</div><div class="status-count"><span class="count-measured">${data.completion.measured}</span></div></div>`;
             if (data.completion.predicted > 0) footLeft += `<span class="status-badge" style="background:rgba(6,182,212,0.12);color:#0891B2;">✦ 预测 ${data.completion.predicted}</span>`;
-            if (missedCount > 0) footLeft += `<span class="status-badge" style="background:rgba(239,83,80,0.10);color:#EF5350;">未测 ${missedCount}</span>`;
+            if (CGM_ENABLED) {
+                footLeft += missedCount > 0
+                    ? `<span class="status-badge" style="background:rgba(0,0,0,0.06);color:#6c757d;">⌛ 待 CGM 回填 ${missedCount}</span>`
+                    : `<span class="status-badge" style="background:rgba(0,0,0,0.06);color:#6c757d;">⌛ CGM 自动回填</span>`;
+            } else if (missedCount > 0) {
+                footLeft += `<span class="status-badge" style="background:rgba(239,83,80,0.10);color:#EF5350;">未测 ${missedCount}</span>`;
+            }
             if (futurePending > 0) footLeft += `<span class="status-badge" style="background:rgba(0,0,0,0.06);color:#6c757d;">待测 ${futurePending}</span>`;
             footLeft += `</div>`;
 
             let footRight = `<div class="overview-status"><div class="status-inner"><div class="status-label">已测量</div><div class="status-count"><span class="count-measured">${data.completion.measured}</span><span class="count-sep">/</span><span>${total}</span></div></div>`;
-            if (data.compliance_badge && data.completion.measured > 0) {
+            if (data.compliance_badge && data.completion.measured > 0 && data.compliance !== null && data.compliance !== undefined) {
                 footRight += `<span class="status-badge" style="background:${data.compliance_badge.bg_color};color:${data.compliance_badge.text_color};">血糖达标 ${data.compliance_badge.icon} ${data.compliance}%</span>`;
             }
             footRight += `</div>`;
@@ -881,16 +928,29 @@
      * 点击时间点槽位，滚动到输入区域并预填类型
      */
     // 长按触发录入，短按提示
-    const slotTypeMap = {
-        'fasting': '空腹', 'post_exercise': '运动后', 'post_breakfast': '早餐后2小时',
-        'post_lunch': '午餐后2小时', 'pre_dinner': '晚饭前', 'post_dinner': '晚餐后2小时', 'bedtime': '睡前'
-    };
+    // 用户作息表（后端按用户档案传入；没自定义 = 默认 6 个）。类型 / 图标 / 时刻都从它读，
+    // 不再各写一份。老缓存页面没有这份数据时回落到默认值。
+    const GLUCOSE_SLOT_FALLBACK = [
+        { key: 'fasting', type: '空腹', name: '空腹', time: '07:15', emoji: '🌅' },
+        { key: 'post_breakfast', type: '早餐后2小时', name: '早餐后2h', time: '11:00', emoji: '☕' },
+        { key: 'post_lunch', type: '午餐后2小时', name: '午餐后2h', time: '14:30', emoji: '🌞' },
+        { key: 'pre_dinner', type: '晚饭前', name: '晚饭前', time: '17:30', emoji: '🍽️' },
+        { key: 'post_dinner', type: '晚餐后2小时', name: '晚餐后2h', time: '20:00', emoji: '🌙' },
+        { key: 'bedtime', type: '睡前', name: '睡前', time: '22:00', emoji: '😴' }
+    ];
+    const glucoseSlotDefs = (Array.isArray(B.glucoseSlots) && B.glucoseSlots.length)
+        ? B.glucoseSlots
+        : (Array.isArray(B.glucoseSlotDefaults) && B.glucoseSlotDefaults.length)
+            ? B.glucoseSlotDefaults
+            : GLUCOSE_SLOT_FALLBACK;
+    const slotByKey = Object.fromEntries(glucoseSlotDefs.map(s => [s.key, s]));
+    const slotTypeMap = Object.fromEntries(glucoseSlotDefs.map(s => [s.key, s.type]));
+    const slotIconMap = Object.fromEntries(glucoseSlotDefs.map(s => [s.key, s.emoji || '🩸']));
+    const slotTimeMap = Object.fromEntries(glucoseSlotDefs.map(s => [s.key, s.time]));
+    // 最近一次概览里各槽位的状态（含实测时刻 measured_at），快速录入改记录时用来预填原时间
+    let lastOverviewSlots = Object.fromEntries((B.todayOverview || []).map(s => [s.key, s]));
     // 各槽位的预测值/已测值，用于输入框默认值
     const slotPredictions = B.slotPredictions;
-    const slotIconMap = {
-        'fasting': '🌅', 'post_exercise': '🏃', 'post_breakfast': '☕',
-        'post_lunch': '🌞', 'pre_dinner': '🍽️', 'post_dinner': '🌙', 'bedtime': '😴'
-    };
 
     function initSlotLongPress() {
         const container = document.querySelector('.glucose-slots-row');
@@ -978,31 +1038,48 @@
     }
 
     function openGlucoseInput(slotKey) {
-        const typeName = slotTypeMap[slotKey] || '';
-        const icon = slotIconMap[slotKey] || '🩸';
-        const defaultValue = slotPredictions[slotKey] || 6.5;
+        const isAdhoc = slotKey === '_adhoc';
+        const typeName = isAdhoc ? '其他时间' : (slotTypeMap[slotKey] || '');
+        const icon = isAdhoc ? '🩸' : (slotIconMap[slotKey] || '🩸');
+        const defaultValue = isAdhoc ? '' : (slotPredictions[slotKey] || 6.5);
+        const nowHm = String(new Date().getHours()).padStart(2, '0') + ':' + String(new Date().getMinutes()).padStart(2, '0');
+        // 测量时间默认值：改已有记录 → 原记录时间；今天新测 → 现在（真实测量时刻比槽位时间更有价值，
+        // 槽位匹配按类型不按时间，不会被改错）；补记旧日期 → 槽位时间（不知道当时几点）
+        const existing = (!isAdhoc && lastOverviewSlots) ? lastOverviewSlots[slotKey] : null;
+        const defaultTime = (existing && existing.status === 'measured' && existing.measured_at)
+            ? existing.measured_at
+            : (overviewDate === todayStr ? nowHm : (slotTimeMap[slotKey] || nowHm));
 
         let modal = document.getElementById('glucoseInputModal');
         if (modal) modal.remove();
 
         const dateHint = overviewDate === todayStr ? '' : ` (${overviewDate.substring(5)})`;
+        const titleText = isAdhoc ? `${icon} 其他时间记一笔血糖${dateHint}` : `${icon} 录入${typeName}血糖${dateHint}`;
 
         const modalHtml = `
             <div class="modal fade" id="glucoseInputModal" tabindex="-1">
                 <div class="modal-dialog modal-sm modal-dialog-centered">
                     <div class="modal-content">
                         <div class="modal-header py-2">
-                            <h6 class="modal-title mb-0">${icon} 录入${typeName}血糖${dateHint}</h6>
+                            <h6 class="modal-title mb-0">${titleText}</h6>
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
                         <div class="modal-body py-3">
+                            <label class="form-label small text-muted mb-1" for="glucoseInputValue">血糖值</label>
                             <div class="input-group input-group-lg">
                                 <input type="number" class="form-control text-center fw-bold" id="glucoseInputValue"
-                                       value="${defaultValue}" step="0.1" min="1" max="35" autofocus
+                                       value="${defaultValue}" step="0.1" min="1" max="35" placeholder="如 6.5" aria-label="血糖值"
                                        style="font-size: 1.5rem;">
                                 <span class="input-group-text">mmol/L</span>
                             </div>
-                            <small class="text-muted d-block mt-2 text-center">输入${typeName}血糖值后点击保存</small>
+                            <label class="form-label small text-muted mt-3 mb-1">测量日期与时间（可改，补记前一天）</label>
+                            <div class="d-flex gap-2">
+                                <input type="date" class="form-control" id="glucoseInputDate" value="${overviewDate}" aria-label="测量日期">
+                                <input type="time" class="form-control text-center" id="glucoseInputTime" value="${defaultTime}" aria-label="测量时间">
+                            </div>
+                            ${isAdhoc ? `<label class="form-label small text-muted mt-2 mb-1">备注（可不填）</label>
+                            <input type="text" class="form-control" id="glucoseInputNotes" maxlength="80" placeholder="比如：饭后有点头晕">` : ''}
+                            <small class="text-muted d-block mt-2 text-center">${isAdhoc ? '临时补记，不影响上面的固定时间点；一天可记多条' : `输入${typeName}血糖值后点击保存`}</small>
                         </div>
                         <div class="modal-footer py-2">
                             <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">取消</button>
@@ -1032,17 +1109,11 @@
         modal.addEventListener('hidden.bs.modal', () => modal.remove(), { once: true });
     }
 
-    // 保存血糖槽位数据
+    // 保存血糖槽位数据（slotKey === '_adhoc' 为「其他时间」随手记录）
     async function saveSlotGlucose(slotKey) {
-        const typeMap = {
-            'fasting': '空腹', 'post_exercise': '运动后', 'post_breakfast': '早餐后2小时',
-            'post_lunch': '午餐后2小时', 'pre_dinner': '晚饭前', 'post_dinner': '晚餐后2小时', 'bedtime': '睡前'
-        };
-        // 每个槽位的目标时间（与后端 today_schedule 一致）
-        const slotTimeMap = {
-            'fasting': '07:15', 'post_exercise': '08:45', 'post_breakfast': '11:00',
-            'post_lunch': '14:30', 'pre_dinner': '17:30', 'post_dinner': '20:00', 'bedtime': '22:00'
-        };
+        const isAdhoc = slotKey === '_adhoc';
+        // 类型与时刻都来自用户作息表（slotTypeMap / slotTimeMap），与后端 today_schedule 同源
+        const typeMap = slotTypeMap;
         const input = document.getElementById('glucoseInputValue');
         const value = parseFloat(input.value);
         if (!value || value < 1 || value > 35) {
@@ -1055,10 +1126,16 @@
         btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
 
         try {
-            // 使用当前概览日期 + 槽位的目标时间，避免因录入时间造成的匹配错误
-            const dateStr = overviewDate;
-            const targetTime = slotTimeMap[slotKey] || (String(new Date().getHours()).padStart(2, '0') + ':' + String(new Date().getMinutes()).padStart(2, '0'));
+            // 日期 = 弹窗里的日期字段（默认概览日期，可改成过去的日子补记）；时间 = 时间字段。
+            // 槽位匹配按类型不按时间，真实时刻不会被改错槽。
+            const dateInput = document.getElementById('glucoseInputDate');
+            const dateStr = (dateInput && dateInput.value) ? dateInput.value : overviewDate;
+            const nowHm = String(new Date().getHours()).padStart(2, '0') + ':' + String(new Date().getMinutes()).padStart(2, '0');
+            const timeInput = document.getElementById('glucoseInputTime');
+            const targetTime = (timeInput && /^\d{2}:\d{2}$/.test(timeInput.value)) ? timeInput.value : (slotTimeMap[slotKey] || nowHm);
             const timestamp = dateStr + ' ' + targetTime + ':00';
+            const notesInput = document.getElementById('glucoseInputNotes');
+            const label = isAdhoc ? '临时' : typeMap[slotKey];
 
             const res = await fetch('/add', {
                 method: 'POST',
@@ -1066,10 +1143,12 @@
                 body: JSON.stringify({
                     value: value,
                     unit: 'mmol/L',
-                    type: typeMap[slotKey] || '',
+                    type: label || '',
                     timestamp: timestamp,
-                    notes: '',
-                    upsert: true,
+                    notes: isAdhoc ? ((notesInput && notesInput.value.trim()) || '') : '',
+                    // 槽位：同类型同日只保留一条，再录就是修改；「其他时间」：一天可多条，不走重复检查
+                    upsert: !isAdhoc,
+                    ad_hoc: isAdhoc,
                     user_id: currentUserId
                 })
             });
@@ -1077,8 +1156,8 @@
             if (res.ok) {
                 const modal = bootstrap.Modal.getInstance(document.getElementById('glucoseInputModal'));
                 modal.hide();
-                showToast(`${typeMap[slotKey]} ${value.toFixed(1)} mmol/L 已保存`, 'success');
-                slotPredictions[slotKey] = value;
+                showToast(`${label} ${value.toFixed(1)} mmol/L 已保存（${targetTime}）`, 'success');
+                if (!isAdhoc) slotPredictions[slotKey] = value;
                 try {
                     await refreshOverview(overviewDate);
                 } catch (e) {
@@ -1988,16 +2067,12 @@
         // Extract all glucose records from timeline data (按天数筛选)
         const allRecords = [];
 
-        // CGM 槽位定义：用于从 CGM 数据中提取对应时间点的血糖值
-        const cgmSlots = [
-            { minutes: 7 * 60 + 15, type: '空腹' },         // 07:15
-            { minutes: 8 * 60 + 45, type: '运动后' },       // 08:45
-            { minutes: 11 * 60,     type: '餐后2小时' },     // 11:00 早餐后
-            { minutes: 14 * 60 + 30, type: '餐后2小时' },    // 14:30 午餐后
-            { minutes: 17 * 60 + 30, type: '空腹' },         // 17:30 晚饭前
-            { minutes: 20 * 60,     type: '餐后2小时' },     // 20:00 晚餐后
-            { minutes: 22 * 60,     type: '睡前' }           // 22:00
-        ];
+        // CGM 槽位定义：用于从 CGM 数据中提取对应时间点的血糖值（时刻 = 用户作息表；
+        // 达标口径与首页卡片一致：各槽位使用自身类别的达标标准）
+        const cgmSlots = glucoseSlotDefs.map(s => ({
+            minutes: parseInt(s.time.split(':')[0], 10) * 60 + parseInt(s.time.split(':')[1], 10),
+            type: cgmComplianceType(s)
+        }));
 
         timelineData.forEach(day => {
             // 按天数筛选（天级别粗筛）
@@ -2094,7 +2169,13 @@
         }
         const xStepSize = effectiveDays > 60 ? 7 : (effectiveDays > 30 ? 3 : 1);
 
-        setChartEmptyState('glucoseChart', 'glucoseChartEmpty', allRecords.length === 0, '该区间暂无血糖记录，可切换时间范围或返回近期');
+        // 检测 timelineData 中是否有 CGM 数据，控制标签页显隐（提前算，空态提示也要用）
+        const hasCgm = timelineData.some(day =>
+            day.data.entries.some(e => e.type === 'CGM' && e.value > 0)
+        );
+
+        setChartEmptyState('glucoseChart', 'glucoseChartEmpty', allRecords.length === 0,
+            hasCgm ? '该区间暂无手工测量记录，CGM 曲线在「CGM」标签' : '该区间暂无血糖记录，可切换时间范围或返回近期');
         if (allRecords.length === 0) {
             // 保留固定画布尺寸，用明确空状态代替容易被误认为有记录的参考线图。
             const ctx = document.getElementById('glucoseChart').getContext('2d');
@@ -2453,14 +2534,16 @@
             }] : []
         });
 
-        // 检测 timelineData 中是否有 CGM 数据，控制标签页显隐
-        const hasCgm = timelineData.some(day =>
-            day.data.entries.some(e => e.type === 'CGM' && e.value > 0)
-        );
         const glucoseTabEl = document.getElementById('glucoseTab');
         if (hasCgm && glucoseTabEl) {
             glucoseTabEl.classList.remove('d-none');
             initCgmChart(days, offset);
+            // CGM 用户趋势标签常没有手工测量数据：首次加载自动切到 CGM，避免打开像没数据
+            if (allRecords.length === 0 && !window._cgmAutoSwitched) {
+                window._cgmAutoSwitched = true;
+                const cgmTabBtn = document.getElementById('cgm-chart-tab');
+                if (cgmTabBtn && window.bootstrap) bootstrap.Tab.getOrCreateInstance(cgmTabBtn).show();
+            }
         } else if (glucoseTabEl) {
             glucoseTabEl.classList.add('d-none');
         }
@@ -4131,11 +4214,12 @@
             // Glucose
             if (r.value > 0) {
                 let trendHtml = '';
-                if (r.trend_dir === 'up') trendHtml = `<small class="text-danger"><i class="bi bi-arrow-up"></i> ${r.trend}</small>`;
-                else if (r.trend_dir === 'down') trendHtml = `<small class="text-success"><i class="bi bi-arrow-down"></i> ${r.trend}</small>`;
+                // 口径：与上一次同类测量（空腹比空腹、餐后比餐后）相比的变化值；加文字避免红色箭头被当成危险信号
+                if (r.trend_dir === 'up') trendHtml = `<small class="text-danger" title="较上一次同类测量的变化"><i class="bi bi-arrow-up"></i> 比上次高 ${r.trend}</small>`;
+                else if (r.trend_dir === 'down') trendHtml = `<small class="text-success" title="较上一次同类测量的变化"><i class="bi bi-arrow-down"></i> 比上次低 ${r.trend}</small>`;
 
                 let predictedBadge = (r.is_predicted && ACTIVE_MODULES.has('glucose'))
-                    ? '<span class="badge bg-secondary ms-1" style="font-size: 0.6em;">预测</span>' : '';
+                    ? '<span class="badge ms-1" style="background: rgba(6,182,212,0.12); color: #0891B2; border: 1px dashed rgba(8,145,178,0.55); font-size: 0.72em; padding: 0.4em 0.65em;" title="这是 AI 预测值，不是实测">✦ AI预测</span>' : '';
 
                 itemHtml += `
                     <div class="d-flex align-items-center mb-1">
@@ -4678,6 +4762,22 @@
         }
     }
 
+    // AI 识别结果里的时间可以改：改的是 parsedData[idx].datetime，提交时原样发给 batch_add
+    function toDatetimeLocal(dt) {
+        const s = String(dt || '').replace(' ', 'T');
+        return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) ? s.slice(0, 16) : '';
+    }
+
+    function previewDatetimeInput(item) {
+        return `<input type="datetime-local" class="form-control form-control-sm preview-dt" style="max-width: 13.5rem; display: inline-block;"
+                    value="${toDatetimeLocal(item.datetime)}" data-idx="${item._idx}" onchange="updateParsedDatetime(this)" title="识别出的时间不对？点这里改">`;
+    }
+
+    function updateParsedDatetime(input) {
+        const item = parsedData[Number(input.dataset.idx)];
+        if (item && input.value) item.datetime = input.value.replace('T', ' ') + ':00';
+    }
+
     function renderPreview() {
         const container = document.getElementById('previewList');
         container.innerHTML = '';
@@ -4692,7 +4792,8 @@
         const mealTypes = ['早餐', '午餐', '晚餐', '加餐'];
         const exerciseTypes = EXERCISE_TYPES;
 
-        parsedData.forEach(item => {
+        parsedData.forEach((item, i) => {
+            item._idx = i;  // 预览里改时间要找回这条记录
             // 判断是否有餐食特征（碳水/GI/饮食分析）
             const hasMealTraits = item.carbs_grams || item.gi_value || item.diet_analysis;
             // 判断是否有实质运动数据（排除零值）
@@ -4747,7 +4848,7 @@
                             <span class="badge bg-warning text-dark ms-2">${item.type}</span>
                         </div>
                         <div class="mt-1">
-                            <small class="text-muted">${item.datetime}</small>
+                            ${previewDatetimeInput(item)}
                             ${item.notes ? `<p class="mb-0 small text-secondary">${item.notes}</p>` : ''}
                         </div>
                     </div>
@@ -4778,7 +4879,7 @@
                                 ${getUserBadge(item)}<strong style="color: #9C27B0; font-size: 1.2rem;">${item.systolic_pressure}/${item.diastolic_pressure} mmHg</strong>
                                 <span class="badge bg-${bpColor} ms-2">${bpStatus}</span>
                             </div>
-                            <small class="text-muted">${item.datetime}</small>
+                            ${previewDatetimeInput(item)}
                         </div>
                         <div class="mt-1">
                             <span class="badge" style="background: #9C27B0;">${item.type}</span>
@@ -4814,7 +4915,7 @@
                             <div>
                                 ${getUserBadge(item)}<strong style="color: #00897B; font-size: 1.2rem;">⚖️ ${item.weight} kg</strong>
                             </div>
-                            <small class="text-muted">${item.datetime}</small>
+                            ${previewDatetimeInput(item)}
                         </div>
                         ${bodyCompCount > 0 ? `
                             <div class="d-flex flex-wrap gap-1 mt-2">${bodyCompValues.join('')}</div>
@@ -4836,7 +4937,7 @@
                     <div class="list-group-item mb-1" style="border-left: 3px solid ${item.type === '加餐' ? '#e91e8c' : '#fd7e14'};">
                         <div class="d-flex justify-content-between align-items-center">
                             ${getUserBadge(item)}<span class="badge" style="background: ${item.type === '加餐' ? '#e91e8c' : '#fd7e14'};">${escapeHtml(item.type)}</span>
-                            <small class="text-muted">${escapeHtml(item.datetime)}</small>
+                            ${previewDatetimeInput(item)}
                         </div>
                         <p class="mb-1">${escapeHtml(item.notes) || '未识别食物'}</p>
                         <div class="small text-muted">
@@ -4855,7 +4956,7 @@
                     <div class="list-group-item mb-1" style="border-left: 3px solid #7cb889;">
                         <div class="d-flex justify-content-between align-items-center">
                             ${getUserBadge(item)}<span class="badge" style="background: #7cb889;">${item.type}</span>
-                            <small class="text-muted">${item.datetime}</small>
+                            ${previewDatetimeInput(item)}
                         </div>
                         <div class="mt-1">
                             🏃 <strong>${item.distance || 0} km</strong>
@@ -4913,7 +5014,7 @@
                         </div>
                         <div class="small text-muted mt-1">
                             ${item.medication_timing ? `服用时机: ${escapeHtml(item.medication_timing)}` : ''}
-                            · ${escapeHtml(item.datetime)}
+                            ${previewDatetimeInput(item)}
                         </div>
                         ${item.notes ? `<p class="mb-0 small text-secondary mt-1">${escapeHtml(item.notes)}</p>` : ''}
                         ${actionHtml}
@@ -5292,72 +5393,151 @@
         }
     }
 
-    let recognition;
-    let isRecognizing = false; 
+    // ========== 语音录入：本地录音 → 封 WAV → /api/chat/speech_to_text（蚂蚁百灵 ASR）→ 文字回填 ==========
+    // 不再用浏览器 Web Speech API：Chrome 的语音识别要把录音传给 Google 服务器，国内网络不可用；
+    // 自建后端后，Chrome/Edge/Safari 都能用。录音采 PCM 封 WAV（上游只收 wav/mp3、≤30 秒）；
+    // getUserMedia 仅在 HTTPS/本机地址下可用，非安全上下文提前拦截并解释。
+    let mediaStream = null;
+    let audioContext = null;
+    let processorNode = null;
+    let pcmChunks = [];
+    let recordSampleRate = 16000;
+    let recordTimer = null;
+    let isRecognizing = false;
+    let isSpeechBusy = false;
+    const MAX_RECORD_MS = 30 * 1000;
     const speechBtn = document.getElementById('speechBtn');
     const aiInput = document.getElementById('aiInput');
 
-    function toggleSpeechRecognition() {
-        if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
-            alert('抱歉，您的浏览器不支持语音识别功能。请尝试使用 Chrome 桌面版或 Safari 移动版。');
-            return;
-        }
-
+    function setSpeechBtnState(mode) {
+        // mode: 'idle' 麦克风 | 'starting' 正在开麦克风 | 'recording' 停止 | 'busy' 上传中
+        isRecognizing = mode === 'recording';
+        isSpeechBusy = mode === 'starting' || mode === 'busy';
+        speechBtn.disabled = isSpeechBusy;
+        speechBtn.classList.toggle('active', isRecognizing);
+        speechBtn.classList.toggle('beat-animation', isRecognizing);
         if (isRecognizing) {
-            recognition.stop();
+            speechBtn.innerHTML = '<i class="bi bi-stop-circle-fill"></i>';
+        } else if (isSpeechBusy) {
+            speechBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+        } else {
+            speechBtn.innerHTML = '<i class="bi bi-mic-fill"></i>';
+        }
+    }
+
+    async function toggleSpeechRecognition() {
+        if (isSpeechBusy) return;
+        if (isRecognizing) {
+            await stopRecordingAndRecognize(true);
+            return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            showToast('当前环境不支持录音：需要 HTTPS 或本机地址（localhost）。手机上请等应用上了 HTTPS 后再用', 'warning');
+            return;
+        }
+        setSpeechBtnState('starting');
+        try {
+            mediaStream = await navigator.mediaDevices.getUserMedia({
+                audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }
+            });
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            recordSampleRate = audioContext.sampleRate;
+            pcmChunks = [];
+            const source = audioContext.createMediaStreamSource(mediaStream);
+            processorNode = audioContext.createScriptProcessor(4096, 1, 1);
+            processorNode.onaudioprocess = (ev) => {
+                pcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+            };
+            source.connect(processorNode);
+            processorNode.connect(audioContext.destination);
+        } catch (e) {
+            // 即使麦克风已打开、后续 AudioContext 才失败，也必须立即释放设备
+            teardownRecording();
+            setSpeechBtnState('idle');
+            showToast('麦克风不可用：请授权浏览器访问麦克风后重试', 'warning');
+            return;
+        }
+        setSpeechBtnState('recording');
+        // 上游限制 30 秒：到点自动停止并识别
+        recordTimer = setTimeout(() => {
+            if (isRecognizing) {
+                stopRecordingAndRecognize(true);
+                showToast('已达 30 秒录音上限，自动开始识别', 'info');
+            }
+        }, MAX_RECORD_MS);
+    }
+
+    function encodeWav(chunks, sampleRate) {
+        // 16bit PCM 单声道 WAV：上游只收 wav/mp3，MediaRecorder 产出的 webm/mp4 不被支持，
+        // 所以直接在浏览器里采 PCM 自己封 WAV，不需要转码依赖
+        const length = chunks.reduce((n, c) => n + c.length, 0);
+        const view = new DataView(new ArrayBuffer(44 + length * 2));
+        const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+        writeStr(0, 'RIFF'); view.setUint32(4, 36 + length * 2, true); writeStr(8, 'WAVE');
+        writeStr(12, 'fmt '); view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+        view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+        writeStr(36, 'data'); view.setUint32(40, length * 2, true);
+        let off = 44;
+        for (const chunk of chunks) {
+            for (let i = 0; i < chunk.length; i++, off += 2) {
+                const s = Math.max(-1, Math.min(1, chunk[i]));
+                view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+            }
+        }
+        return new Blob([view], { type: 'audio/wav' });
+    }
+
+    function teardownRecording() {
+        if (recordTimer) { clearTimeout(recordTimer); recordTimer = null; }
+        if (processorNode) { processorNode.disconnect(); processorNode = null; }
+        if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+        if (audioContext) { const ctx = audioContext; audioContext = null; ctx.close().catch(() => {}); }
+    }
+
+    async function stopRecordingAndRecognize(andRecognize) {
+        if (recordTimer) { clearTimeout(recordTimer); recordTimer = null; }
+        setSpeechBtnState('idle');
+        const chunks = pcmChunks; pcmChunks = [];
+        const sampleRate = recordSampleRate;
+        teardownRecording();
+        if (!andRecognize || !chunks.length) return;
+
+        const durationSec = chunks.reduce((n, c) => n + c.length, 0) / sampleRate;
+        if (durationSec < 0.6) {
+            showToast('录音太短，没有听到说话；按住想说的话说完再点停止', 'warning');
             return;
         }
 
-        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-        recognition = new SpeechRecognition();
-        
-        recognition.continuous = true; 
-        recognition.interimResults = true; 
-        recognition.lang = 'zh-CN'; 
-
-        recognition.onstart = function() {
-            isRecognizing = true;
-            speechBtn.classList.add('active', 'beat-animation');
-            speechBtn.innerHTML = '<i class="bi bi-stop-circle-fill"></i>';
-        };
-
-        recognition.onresult = function(event) {
-            let finalTranscript = '';
-            for (let i = event.resultIndex; i < event.results.length; ++i) {
-                if (event.results[i].isFinal) {
-                    finalTranscript += event.results[i][0].transcript;
-                }
+        const fd = new FormData();
+        fd.append('audio', encodeWav(chunks, sampleRate), 'recording.wav');
+        setSpeechBtnState('busy');
+        try {
+            const res = await fetch('/api/chat/speech_to_text', { method: 'POST', body: fd });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.status !== 'success') {
+                showToast(data.message || '语音识别失败，请重试或改用键盘输入', 'danger');
+                return;
             }
-            
-            if (finalTranscript) {
-                if (aiInput.value && !aiInput.value.endsWith(' ')) {
-                    aiInput.value += ' ';
-                }
-                aiInput.value += finalTranscript;
+            const text = (data.data && data.data.text) || '';
+            if (!text) {
+                showToast('没有识别到内容，请靠近一点再试一次', 'warning');
+                return;
             }
-        };
-
-        recognition.onerror = function(event) {
-            console.error('语音识别错误:', event.error);
-            if (event.error === 'not-allowed') {
-                alert('请授权浏览器访问麦克风。');
+            if (aiInput.value && !aiInput.value.endsWith(' ')) {
+                aiInput.value += ' ';
             }
-        };
-
-        recognition.onend = function() {
-            isRecognizing = false;
-            speechBtn.classList.remove('active', 'beat-animation');
-            speechBtn.innerHTML = '<i class="bi bi-mic-fill"></i>';
-        };
-
-        recognition.start();
+            aiInput.value += text;
+            showToast('已识别并填入输入框，请检查内容后点击「识别」保存', 'success');
+        } catch (e) {
+            showToast('语音识别请求失败，请检查网络后重试', 'danger');
+        } finally {
+            setSpeechBtnState('idle');
+        }
     }
-    
+
     document.getElementById('speechBtn').onclick = toggleSpeechRecognition;
-    // 不支持语音识别时隐藏按钮
-    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
-        document.getElementById('speechBtn').classList.add('d-none');
-    }
 
     // ========== 编辑功能 ========== 
     let editModal;
@@ -5748,6 +5928,152 @@
         if (!el || !lb) return;
         const days = SYNC_DAYS_OPTS[Number(el.value)];
         if (days) lb.textContent = days + ' 天';
+    }
+
+    // ── 血糖测量作息表（槽位编辑器） ──
+    // 每行：名称 + 类别（标准词，决定达标标准）+ 时刻 + 是否参与 AI 预测。保存后整表覆盖，
+    // 只影响之后的预测与首页卡片，历史记录不动。没改过的账号 = 默认 6 个。
+    let slotDraft = [];
+    let slotDefaults = [];
+    let slotTypeOptions = [];
+
+    // CGM 读数归到槽位后用哪个达标标准（与后端 glucose_slots.cgm_compliance_type 同口径：
+    // 空腹/餐前/晚饭前 → 餐前（数值同空腹）；运动后/睡前 → 各自标准；其余 → 餐后2小时）
+    function cgmComplianceType(slot) {
+        const t = slot.type || '';
+        if (t === '空腹') return '空腹';
+        if (t === '餐前' || t === '晚饭前' || slot.key === 'pre_dinner') return '餐前';
+        if (t === '运动后' || t === '睡前') return t;
+        return '餐后2小时';
+    }
+
+    async function loadGlucoseSlots() {
+        const box = document.getElementById('glucoseSlotEditor');
+        if (!box || box.dataset.loaded === '1') return;
+        try {
+            const res = await fetch('/api/user/slots', { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            const data = await res.json();
+            if (!res.ok || data.status !== 'success') return;
+            const d = data.data || {};
+            slotDraft = JSON.parse(JSON.stringify(d.slots || []));
+            slotDefaults = JSON.parse(JSON.stringify(d.defaults || []));
+            slotTypeOptions = d.types || [];
+            box.dataset.loaded = '1';
+            renderSlotEditor();
+        } catch (e) {
+            console.error('加载测量时间点失败', e);
+            box.innerHTML = '<div class="text-muted small">加载失败，请刷新重试</div>';
+        }
+    }
+
+    function renderSlotEditor() {
+        const box = document.getElementById('glucoseSlotEditor');
+        if (!box) return;
+        // 编辑器行也按时刻升序显示：新加的行自动落进一天的时间线，而不是挂在表尾
+        slotDraft.sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+        if (!slotDraft.length) {
+            box.innerHTML = '<div class="text-muted small mb-2">还没有时间点，点「添加时间点」加一个。</div>';
+            return;
+        }
+        // 两行卡片式：手机上一行挤 5 个控件会把中文挤成一个字，也没有列标题
+        box.innerHTML = slotDraft.map((s, i) => `
+            <div class="slot-card border rounded-3 p-2 px-3 mb-2" data-idx="${i}">
+                <div class="d-flex gap-2 mb-2">
+                    <div class="flex-grow-1">
+                        <label class="form-label small text-muted mb-1" for="slotName${i}">显示名称</label>
+                        <input class="form-control form-control-sm slot-name" id="slotName${i}" value="${escapeHtml(s.name || '')}" maxlength="12" title="显示名称">
+                    </div>
+                    <div class="flex-grow-1">
+                        <label class="form-label small text-muted mb-1" for="slotType${i}">测量类别（决定达标标准）</label>
+                        <select class="form-select form-select-sm slot-type" id="slotType${i}" title="测量类别（决定用哪个达标标准）" onchange="onSlotTypeChange(this)">
+                            ${slotTypeOptions.map(t => `<option value="${escapeHtml(t)}" ${t === s.type ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
+                        </select>
+                    </div>
+                </div>
+                <div class="d-flex align-items-end gap-2">
+                    <div>
+                        <label class="form-label small text-muted mb-1" for="slotTime${i}">默认时刻</label>
+                        <input type="time" class="form-control form-control-sm slot-time" id="slotTime${i}" value="${escapeHtml(s.time || '')}" title="默认测量时刻">
+                    </div>
+                    <div class="form-check form-switch ms-1 mb-2" title="是否参与 AI 预测">
+                        <input class="form-check-input slot-predict" type="checkbox" ${s.predict !== false ? 'checked' : ''} id="slotPredictChk${i}">
+                        <label class="form-check-label small" for="slotPredictChk${i}">参与AI预测</label>
+                    </div>
+                    <button type="button" class="btn btn-outline-danger btn-sm slot-remove ms-auto" style="min-width: 44px; min-height: 44px; padding: 0;" onclick="removeSlotRow(this)" title="删除这个时间点" aria-label="删除"><i class="bi bi-trash3"></i></button>
+                </div>
+            </div>`).join('');
+    }
+
+    async function addSlotRow() {
+        // 设置页刚打开、作息表还没加载完就点「添加」时，先等加载完成，
+        // 避免基于空草稿渲染出没有类别选项的行（弱网下真实可遇）
+        if (!slotTypeOptions.length) await loadGlucoseSlots();
+        if (!slotTypeOptions.length) {
+            showToast('作息表还没加载完，请稍候再试', 'warning');
+            return;
+        }
+        const used = new Set(slotDraft.map(s => s.type));
+        const type = slotTypeOptions.find(t => !used.has(t)) || slotTypeOptions[0] || '餐后2小时';
+        slotDraft.push({ key: '', type, name: type, time: '12:00', predict: true });
+        renderSlotEditor();
+    }
+
+    function removeSlotRow(btn) {
+        const row = btn.closest('.slot-card');
+        if (!row) return;
+        slotDraft.splice(Number(row.dataset.idx), 1);
+        renderSlotEditor();
+    }
+
+    function resetSlotEditor() {
+        slotDraft = JSON.parse(JSON.stringify(slotDefaults));
+        renderSlotEditor();
+    }
+
+    function onSlotTypeChange(sel) {
+        // 名称还是旧类别的默认名时跟着换；用户自己起的名字不动
+        const row = sel.closest('.slot-card');
+        const draft = slotDraft[Number(row.dataset.idx)];
+        const nameInput = row.querySelector('.slot-name');
+        if (draft && (!nameInput.value.trim() || nameInput.value.trim() === draft.type)) {
+            nameInput.value = sel.value;
+        }
+    }
+
+    async function saveGlucoseSlots() {
+        const rows = Array.from(document.querySelectorAll('#glucoseSlotEditor .slot-card'));
+        if (!rows.length) {
+            showToast('请至少保留一个测量时间点', 'warning');
+            return;
+        }
+        const slots = rows.map(row => ({
+            key: (slotDraft[Number(row.dataset.idx)] || {}).key || '',
+            name: row.querySelector('.slot-name').value.trim(),
+            type: row.querySelector('.slot-type').value,
+            time: row.querySelector('.slot-time').value,
+            predict: row.querySelector('.slot-predict').checked
+        }));
+        const btn = document.getElementById('saveSlotsBtn');
+        btn.disabled = true;
+        try {
+            const res = await fetch('/api/user/slots', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ slots })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.status !== 'success') {
+                showToast(data.message || '保存失败，请重试', 'danger');
+                return;
+            }
+            showToast('测量时间点已更新', 'success');
+            // 首页卡片 / 快速录入 / 预测时间点都读这份作息表，刷新页面后生效
+            setTimeout(() => window.location.reload(), 600);
+        } catch (e) {
+            showToast('保存失败，请重试', 'danger');
+        } finally {
+            btn.disabled = false;
+        }
     }
 
     async function saveUserSettings() {
@@ -7662,6 +7988,7 @@
         loadEnabledModules();
         initBrandingSettings();
         loadGarminStatus();
+        loadGlucoseSlots();
     });
 
     // ── Garmin 绑定：每个人绑自己的账号，数据各进各的 ──
@@ -8699,6 +9026,33 @@
             }
         };
         initElderlyMode();
+        // 首屏结论行：boot 数据里已有今日槽位，直接渲染（后续刷新走 renderOverview）
+        renderOverviewConclusion(B.todayOverview, true);
+        // 动态血糖仪开关：即存即刷新（与槽位编辑器同一模式）
+        const cgmToggle = document.getElementById('cgmToggleSwitch');
+        if (cgmToggle) {
+            cgmToggle.checked = CGM_ENABLED;
+            cgmToggle.addEventListener('change', async () => {
+                try {
+                    const res = await fetch('/api/user/cgm', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ enabled: cgmToggle.checked })
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok || data.status !== 'success') {
+                        showToast(data.message || '保存失败，请重试', 'danger');
+                        cgmToggle.checked = !cgmToggle.checked;
+                        return;
+                    }
+                    showToast(cgmToggle.checked ? '已开启动态血糖仪模式：血糖数据将从 CGM 导入自动回填' : '已关闭：恢复每日提醒录入', 'success');
+                    setTimeout(() => window.location.reload(), 600);
+                } catch (e) {
+                    showToast('保存失败，请重试', 'danger');
+                    cgmToggle.checked = !cgmToggle.checked;
+                }
+            });
+        }
         await loadCurrentUser();
         // 未完成初始化（没有自定义应用名）时弹出引导
         maybeShowOnboarding();

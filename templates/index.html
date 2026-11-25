@@ -171,8 +171,8 @@
                     <div id="imagePreviewList" class="d-flex gap-2 flex-wrap"></div>
                 </div>
 
-                <!-- Main Input Bar -->
-                <div class="d-flex align-items-end gap-2 position-relative">
+                <!-- Main Input Bar：圆钮与输入框中轴对齐，文字标签单独一行 -->
+                <div class="d-flex align-items-center gap-2 position-relative">
                     <!-- Text Input -->
                     <div class="flex-grow-1 position-relative">
                         <textarea class="form-control" id="aiInput" rows="1"
@@ -211,6 +211,13 @@
                             <div class="spinner-border spinner-border-sm d-none" id="btnSpinner" role="status" style="width: 1.2rem; height: 1.2rem;"></div>
                         </button>
                     </div>
+                </div>
+
+                <!-- 按钮文字标签：单独一行，与上方三个圆钮逐一对齐，老人不用猜图标 -->
+                <div class="d-flex justify-content-end gap-2 mt-1">
+                    <small class="text-muted text-center" style="width: 48px; font-size: 0.7rem;">拍照</small>
+                    <small class="text-muted text-center" style="width: 48px; font-size: 0.7rem;">语音</small>
+                    <small class="text-muted text-center" style="width: 48px; font-size: 0.7rem;">识别</small>
                 </div>
 
                 <!-- AI Preview Area -->
@@ -280,33 +287,24 @@
             {% endif %}
 
             {% if 'glucose' in active_modules %}
-            <div class="today-glucose-timeline mb-3">
+                <!-- 今日一句话结论（左）+ 动态血糖仪开关（右）：佩戴时血糖由导入清单自动回填，不再催手动录入 -->
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                    <div id="overviewConclusion" class="d-none small" style="font-size: 0.95rem;"></div>
+                    <div class="form-check form-switch d-flex align-items-center gap-1 mb-0 flex-shrink-0"
+                         title="开启后，血糖数据由导入的 CGM 清单自动回填到上面的格子，不再提醒手动录入；关闭则恢复每日提醒">
+                        <input class="form-check-input" type="checkbox" role="switch" id="cgmToggleSwitch" style="cursor: pointer; width: 2.2rem;">
+                        <label class="form-check-label small text-muted" for="cgmToggleSwitch" style="white-space: nowrap;">动态血糖仪</label>
+                    </div>
+                </div>
+                <div class="today-glucose-timeline mb-3">
                 <div class="d-flex justify-content-between gap-3 glucose-slots-row">
                     {% for slot in stats.today_overview %}
                     <div class="text-center glucose-slot slot-{{ slot.status }}"
                          data-slot-key="{{ slot.key }}"
                          style="cursor: pointer;"
                          title="{% if slot.status == 'predicted' %}AI预测值，长按录入实测值{% elif slot.status == 'pending' %}长按录入血糖值{% else %}已测量，长按修改{% endif %}">
-                        <!-- 图标 -->
-                        <div class="mb-1 slot-icon">
-                            {% if slot.key == 'fasting' %}
-                            🌅
-                            {% elif slot.key == 'post_exercise' %}
-                            🏃
-                            {% elif slot.key == 'post_breakfast' %}
-                            ☕
-                            {% elif slot.key == 'post_lunch' %}
-                            🌞
-                            {% elif slot.key == 'pre_dinner' %}
-                            🍽️
-                            {% elif slot.key == 'post_dinner' %}
-                            🌙
-                            {% elif slot.key == 'bedtime' %}
-                            😴
-                            {% else %}
-                            🩸
-                            {% endif %}
-                        </div>
+                        <!-- 图标：来自用户作息表（自定义槽位也有图标），老数据没有就回落 🩸 -->
+                        <div class="mb-1 slot-icon">{{ slot.emoji or '🩸' }}</div>
                         <!-- 数值 -->
                         <div class="fw-bold slot-value">
                             {% if slot.value %}
@@ -331,6 +329,13 @@
                     </div>
                     {% endfor %}
                 </div>
+                <!-- 不在固定时间点测的（突发、不舒服随手测）：单独记一笔，不影响上面的槽位；占满整行让文字更充分 -->
+                <div class="mt-2">
+                    <a href="#" class="text-decoration-none d-flex align-items-center justify-content-center w-100 px-3 py-2 rounded-pill"
+                       onclick="openGlucoseInput('_adhoc'); return false;"
+                       style="background: rgba(139,92,246,0.08); color: var(--md-primary, #7C3AED); font-size: 0.9rem; min-height: 44px;"
+                       title="在任意时间记一条血糖，不影响上面的固定时间点">＋ 其他时间测了？临时记一笔血糖（可补记前几天）</a>
+                </div>
                 <!-- 进度条：每个slot对应一个等宽分段 -->
                 <div class="today-progress" style="margin-top: 15px;">
                     {% for slot in stats.today_overview %}
@@ -350,9 +355,18 @@
                             ✦ 预测 {{ stats.today_completion.predicted }}
                         </span>
                         {% endif %}
-                        {% if stats.today_completion.total - stats.today_completion.measured - stats.today_completion.predicted > 0 %}
+                        {% if cgm_enabled %}
                         <span class="status-badge" style="background: rgba(0,0,0,0.06); color: #6c757d;">
-                            待测 {{ stats.today_completion.total - stats.today_completion.measured - stats.today_completion.predicted }}
+                            ⌛ {% if stats.today_completion.missed > 0 %}待 CGM 回填 {{ stats.today_completion.missed }}{% else %}CGM 自动回填{% endif %}
+                        </span>
+                        {% elif stats.today_completion.missed > 0 %}
+                        <span class="status-badge" style="background: rgba(239,83,80,0.10); color: #EF5350;">
+                            未测 {{ stats.today_completion.missed }}
+                        </span>
+                        {% endif %}
+                        {% if stats.today_completion.total - stats.today_completion.measured - stats.today_completion.predicted - stats.today_completion.missed > 0 %}
+                        <span class="status-badge" style="background: rgba(0,0,0,0.06); color: #6c757d;">
+                            待测 {{ stats.today_completion.total - stats.today_completion.measured - stats.today_completion.predicted - stats.today_completion.missed }}
                         </span>
                         {% endif %}
                     </div>
@@ -785,7 +799,7 @@
                 <div class="tab-pane fade {% if first_active.module == 'glucose' %}show active{% endif %}" id="glucose-stats" role="tabpanel">
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <h6 class="mb-0 text-primary fw-bold"><i class="bi bi-droplet-fill me-2"></i>血糖监测（近7天）</h6>
-                        <span class="badge bg-primary-subtle text-primary">近7天达标率 {{ stats.compliance }}%</span>
+                        {% if stats.compliance is not none %}<span class="badge bg-primary-subtle text-primary">近7天达标率 {{ stats.compliance }}%</span>{% else %}<span class="badge bg-secondary-subtle text-secondary">近7天暂无血糖数据</span>{% endif %}
                     </div>
                     <div class="row g-2">
                         <div class="col-6 col-md-3">
@@ -1127,14 +1141,17 @@
                             <div class="d-flex align-items-center gap-2">
                                 <div class="text-center" style="min-width: 56px;">
                                     <div class="fs-1 fw-bold lh-1">{{ stats.latest_analysis.health_score if stats.latest_analysis.health_score is not none else '—' }}</div>
-                                    <small style="opacity: 0.8; font-size: 0.7rem;">{{ stats.latest_analysis.score_label }}</small>
+                                    <small style="opacity: 0.8; font-size: 0.8rem;">{{ stats.latest_analysis.score_label }}</small>
                                 </div>
                                 <div class="ms-1">
                                     <div class="d-flex align-items-center gap-2">
                                         <h6 class="mb-0">综合健康分析</h6>
-                                        <span class="badge rounded-pill" style="background: rgba(255,255,255,0.2); font-size: 0.75rem;">{{ stats.latest_analysis.days_label }}</span>
+                                        <span class="badge rounded-pill" style="background: rgba(255,255,255,0.2); font-size: 0.8125rem;">{{ stats.latest_analysis.days_label }}</span>
                                     </div>
-                                    <small style="opacity: 0.75; font-size: 0.75rem;">{{ stats.latest_analysis.analysis_date }} 生成</small>
+                                    <small style="opacity: 0.75; font-size: 0.8125rem;">{{ stats.latest_analysis.analysis_date }} 生成</small>
+                                    {% if stats.latest_analysis.is_stale %}
+                                    <small class="d-block mt-1" style="opacity: 0.92; font-size: 0.8125rem;"><i class="bi bi-clock-history me-1"></i>最近没有新数据，这是基于当时记录的分析</small>
+                                    {% endif %}
                                     <div class="small mt-1" style="opacity: 0.95; line-height: 1.4;">{{ stats.latest_analysis.glucose_summary }}</div>
                                 </div>
                             </div>
@@ -1940,6 +1957,24 @@
                             </div>
                         </form>
 
+                        {% if 'glucose' in active_modules %}
+                        <hr class="my-4">
+                        <h6 class="fw-bold"><i class="bi bi-clock-history me-1"></i>血糖测量时间点</h6>
+                        <p class="text-muted small mb-2">按你的作息设定每天测血糖的时间点；首页卡片、AI 预测和语音/文字录入的默认时间都按这张表走。临时测的用首页「其他时间记一笔」，不会被改到这里。类别决定用哪套达标标准，只能选、不能自造。</p>
+                        <div class="d-flex flex-wrap gap-2 mb-2">
+                            <button type="button" class="btn btn-outline-primary py-2" onclick="addSlotRow()">
+                                <i class="bi bi-plus-lg me-1"></i>添加时间点
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary py-2" onclick="resetSlotEditor()">
+                                <i class="bi bi-arrow-counterclockwise me-1"></i>恢复默认
+                            </button>
+                            <button type="button" class="btn btn-primary py-2 ms-auto" id="saveSlotsBtn" onclick="saveGlucoseSlots()">
+                                <i class="bi bi-check-lg me-1"></i>保存时间点
+                            </button>
+                        </div>
+                        <div id="glucoseSlotEditor" class="mb-2"><div class="text-muted small">加载中…</div></div>
+                        {% endif %}
+
                         <div class="mt-4 pt-3 border-top">
                             <h6 class="fw-bold mb-1"><i class="bi bi-shield-lock me-1"></i>账号与安全</h6>
                             <p class="text-muted small mb-3">以下设置只作用于当前登录的这个账号</p>
@@ -2544,7 +2579,7 @@
                     <h6 class="fw-bold mb-3"><i class="bi bi-calendar-check text-success me-2"></i>首页怎么看</h6>
                     <div class="tutorial-tip">
                         {% if 'glucose' in active_modules %}
-                        <div class="mb-2"><strong>今日概览</strong>：血糖一天 7 个时间点，<strong>长按</strong>格子就能直接录入。</div>
+                        <div class="mb-2"><strong>今日概览</strong>：血糖一天 {{ glucose_slots|length }} 个时间点，<strong>长按</strong>格子就能直接录入。</div>
                         <div class="mb-2"><strong>达标率</strong>：一眼看到今天测了几次、几次在目标范围内。</div>
                         {% endif %}
                         <div class="mb-2"><strong>左右箭头</strong>：看前一天、后一天的记录。</div>
@@ -2655,6 +2690,10 @@ window.__BOOT__ = {
     userEmojiMap: {{ user_emoji_map|tojson }},
     todayStr: {{ stats.today_str|tojson }},
     slotPredictions: {{ slot_predictions|tojson }},
+    todayOverview: {{ stats.today_overview|tojson }},
+    glucoseSlots: {{ glucose_slots|tojson }},
+    glucoseSlotDefaults: {{ glucose_slot_defaults|tojson }},
+    cgmEnabled: {{ cgm_enabled|tojson }},
     todayExercises: {{ stats.today_exercises|tojson }},
     todayBps: {{ stats.today_bps|tojson }},
     todayWeights: {{ stats.today_weights|tojson }},

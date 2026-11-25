@@ -2,6 +2,7 @@ import datetime
 import json
 import re
 
+import glucose_slots
 import settings
 from ai_client import call_ai
 from utils.timezone import now as app_now
@@ -82,8 +83,10 @@ def parse_glucose_input(text, history_context=None, images_data=None, mime_type=
     # 用户健康档案 (从配置中动态获取)
     user_profile = settings.get_ai_system_prompt(user_id)
 
-    # User Daily Routine Context (从配置中获取)
-    routine_str = settings.DAILY_ROUTINE
+    # User Daily Routine Context：该用户的血糖测量作息表（没自定义过 = 默认 6 个槽位）
+    user_slots = glucose_slots.get_slots(user_id) if user_id else glucose_slots.default_slots()
+    routine_str = glucose_slots.routine_line(user_slots)
+    time_rules = glucose_slots.time_rules_text(user_slots)
 
     # 判断是否为多张图片的同一餐情况
     num_images = len(images_data) if images_data else 0
@@ -257,18 +260,10 @@ def parse_glucose_input(text, history_context=None, images_data=None, mime_type=
          - 记录2：type="晨跑前", value=0, notes="一杯酸奶"
          - 记录3：type="运动后", value=6.2
 
-       - **时间推断规则**（参考用户作息时间表）：
-         - "空腹" / "早空腹" -> 07:15
-         - "晨跑前" / "运动前吃的" -> 07:00（餐食记录）
-         - "运动后" / "运动后" / "早餐前" -> 08:45
-         - "早餐" -> 09:00（餐食记录）
-         - "早餐后" / "早餐后2小时" -> 11:00
-         - "午餐" -> 11:30（餐食记录）
-         - "午餐后" -> 13:30
-         - "晚饭前" / "晚餐前" -> 17:30
-         - "晚餐" -> 18:00（餐食记录）
-         - "晚餐后" -> 20:00
-         - "睡前" -> 22:00
+       - **时间规则**（优先级从高到低，第 1 条永远压过第 2 条）：
+         1. 用户明确说了测量时间（如"6点半"、"15:20"、"下午三点"、"晚上9点"）→ `datetime` 必须原样使用用户说的时间，**绝对不要改写成下面的作息时间点**。作息表只用于用户没说时间的情况。
+         2. 用户没说时间 → 参考用户作息时间表推断：
+{time_rules}
 
     3. **记录类型分类（必须严格使用以下标准类型，不要创造新类型）**:
        - 血糖测量：'空腹', '餐前', '运动后', '餐后1小时', '餐后2小时', '晚饭前', '睡前', '运动后'
@@ -284,7 +279,8 @@ def parse_glucose_input(text, history_context=None, images_data=None, mime_type=
 
     4. 日期时间 (`datetime`):
        - 图片优先：使用图片中的时间。
-       - 文本推断：基于作息时间表。
+       - 文本有明确时间：原样使用（见上方时间规则第 1 条）。
+       - 文本无明确时间：基于作息时间表。
        - **相对日期计算**（基于当前时间 {current_time}）：
          - "昨天" → 当前日期 - 1天
          - "前天" → 当前日期 - 2天
@@ -365,6 +361,96 @@ def parse_glucose_input(text, history_context=None, images_data=None, mime_type=
         return _postprocess_records([], text)
 
 
+# ---------- 原文明确钟点 → 以原文为准 ----------
+
+_CN_DIGITS = {'零': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5,
+              '六': 6, '七': 7, '八': 8, '九': 9}
+
+# 时段词 → 小时偏移（只对 12 小时制的小时数生效）
+_DAYPART_OFFSET = {'凌晨': 0, '早上': 0, '早晨': 0, '上午': 0, '中午': 12,
+                   '下午': 12, '傍晚': 12, '晚上': 12, '夜里': 12}
+
+# 「6点半」「15:20」「下午三点二十分」；排除「高了一点」「差一点」这类口语
+_CLOCK_RE = re.compile(
+    r'(?<![有了差快晚早多少第])'
+    r'(?:(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里)\s*)?'
+    r'([0-9]{1,2}|[零一二两三四五六七八九十]{1,3})\s*[点:：]\s*'
+    r'(半|[0-9]{1,2}|[零一二两三四五六七八九十]{1,3})?\s*(分)?'
+)
+
+
+def _cn_to_int(text):
+    """中文数字（一～五十九）转整数，阿拉伯数字原样转；解析不了返回 None。"""
+    text = (text or '').strip()
+    if not text:
+        return None
+    if text.isdigit():
+        return int(text)
+    if '十' in text:
+        tens_part, _, ones_part = text.partition('十')
+        tens = _CN_DIGITS.get(tens_part, 1) if tens_part else 1
+        ones = _CN_DIGITS.get(ones_part, 0) if ones_part else 0
+        return tens * 10 + ones
+    if len(text) == 2 and text.startswith('零'):
+        return _CN_DIGITS.get(text[1])
+    if len(text) == 1 and text in _CN_DIGITS:
+        return _CN_DIGITS[text]
+    return None
+
+
+def _extract_explicit_times(text):
+    """从原文里抽出用户明确写出的钟点，返回 [(hour, minute), ...]（按出现顺序）。
+
+    只认「X点」「X点Y分」「X点半」「X:Y」，不认「X小时」这类时长。
+    没写时段词时按 24 小时制理解（15点 → 15:00）；「下午/傍晚/晚上/夜里」
+    后面跟 12 以内的小时数补 12。单独一个「一点」没有时段词也没有分钟，
+    当作口语「一点」（稍微）跳过。
+    """
+    results = []
+    for m in _CLOCK_RE.finditer(text or ''):
+        daypart, hour_raw, minute_raw, _fen = m.groups()
+        hour = _cn_to_int(hour_raw)
+        if hour is None:
+            continue
+        if hour_raw == '一' and not daypart and not minute_raw:
+            continue
+        if daypart and _DAYPART_OFFSET.get(daypart, 0) and hour <= 11:
+            hour += 12
+        if minute_raw == '半':
+            minute = 30
+        elif minute_raw:
+            minute = _cn_to_int(minute_raw)
+        else:
+            minute = 0
+        if minute is None or not (0 <= hour <= 23 and 0 <= minute <= 59):
+            continue
+        results.append((hour, minute))
+    return results
+
+
+def _apply_explicit_times(records, original_text):
+    """原文里明确写了钟点时，用原文的时分覆盖 AI 给的时分（日期沿用 AI 的）。
+
+    只在「钟点数 == 记录数」时按出现顺序一一对应；数量对不上就一个都不动——
+    宁可保留 AI 结果，也不能把时间安到错的记录上。AI 没给 datetime 的记录也不碰。
+    """
+    if not original_text or not records:
+        return records
+    times = _extract_explicit_times(original_text)
+    if not times or len(times) != len(records):
+        return records
+    for record, (hour, minute) in zip(records, times, strict=True):
+        old = record.get('datetime') or ''
+        date_part = old.split(' ')[0].split('T')[0] if old else ''
+        if not date_part:
+            continue
+        new_dt = f'{date_part} {hour:02d}:{minute:02d}:00'
+        if new_dt != old:
+            print(f"[parser] 时间以原文为准: {old} -> {new_dt}")
+            record['datetime'] = new_dt
+    return records
+
+
 def _postprocess_records(records, original_text=None):
     """后处理：修正 AI 常见的分类错误 + 兜底补漏"""
     exercise_types = {'跑步', '运动'}
@@ -422,7 +508,7 @@ def _postprocess_records(records, original_text=None):
                     r['type'] = '餐后血压'
                     print("[parser] 修正血压类型: '血压测量' → '餐后血压'")
 
-    return records
+    return _apply_explicit_times(records, original_text)
 
 
 def _infer_meal_type(dt_str):

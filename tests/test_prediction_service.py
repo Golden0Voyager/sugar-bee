@@ -268,7 +268,7 @@ class TestPredictPostExercise:
         conn2.row_factory = sqlite3.Row
         with patch(self.PATCH_AVAIL, True), \
              patch(self.PATCH_AI) as mock_ai:
-            result = predict_post_exercise_glucose(conn2, user_id=USER_ID)
+            result = predict_post_exercise_glucose(conn2, user_id=USER_ID, slots=[{'type': '运动后', 'time': '08:45'}])
             mock_ai.assert_not_called()
         assert result is None
         conn2.close()
@@ -284,7 +284,7 @@ class TestPredictPostExercise:
         ai_response = json.dumps({"predicted_value": 6.5, "reasoning": "运动后预测"})
         with patch(self.PATCH_AVAIL, True), \
              patch(self.PATCH_AI, return_value=ai_response):
-            result = predict_post_exercise_glucose(conn2, user_id=USER_ID)
+            result = predict_post_exercise_glucose(conn2, user_id=USER_ID, slots=[{'type': '运动后', 'time': '08:45'}])
         assert result is not None
         assert abs(result - 6.5) < 0.01
 

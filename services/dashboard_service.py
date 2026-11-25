@@ -1,13 +1,14 @@
 import datetime
 import json
 
+import glucose_slots
 import settings
 from settings import BODY_COMP_CORE, BODY_COMP_FIELDS
 from user_manager import UserManager
 from utils.timezone import now as app_now
 
 
-def get_dashboard_stats(db, user_id):
+def get_dashboard_stats(db, user_id, slots=None):
     """获取仪表盘所需的所有统计数据"""
     c = db.cursor()
     today = app_now()
@@ -227,18 +228,13 @@ def get_dashboard_stats(db, user_id):
         recent_glucose = c.fetchall()
     total_glucose = len(recent_glucose)
     ok_count = sum(1 for row in recent_glucose if settings.check_glucose_compliance(row[0], row[1] or '')['is_compliant'])
-    compliance = int(ok_count / total_glucose * 100) if total_glucose > 0 else 0
+    # 空数据返回 None（而非 0%）：前端把「无数据」显示成「达标率 0%」会让老人以为控制变差了
+    compliance = int(ok_count / total_glucose * 100) if total_glucose > 0 else None
 
     # === 7. 今日概览 ===
-    today_schedule = [
-        {'key': 'fasting', 'name': '空腹', 'time': '07:15', 'icon': 'sunrise'},
-        {'key': 'post_exercise', 'name': '运动后', 'time': '08:45', 'icon': 'bicycle'},
-        {'key': 'post_breakfast', 'name': '早餐后2h', 'time': '11:00', 'icon': 'cup-hot'},
-        {'key': 'post_lunch', 'name': '午餐后2h', 'time': '14:30', 'icon': 'sun'},
-        {'key': 'pre_dinner', 'name': '晚饭前', 'time': '17:30', 'icon': 'clock'},
-        {'key': 'post_dinner', 'name': '晚餐后2h', 'time': '20:00', 'icon': 'moon-stars'},
-        {'key': 'bedtime', 'name': '睡前', 'time': '22:00', 'icon': 'moon'}
-    ]
+    # 槽位由调用方传入（app.py 从用户档案解析）；测试/未传时用默认 6 个。
+    # 不在这里查库：测试用 MagicMock 游标 + fetchall.side_effect 精确序列，多一条查询就错位。
+    today_schedule = slots or glucose_slots.default_slots()
 
     c.execute("""
         SELECT value, type, timestamp, is_predicted
@@ -252,6 +248,7 @@ def get_dashboard_stats(db, user_id):
     for slot in today_schedule:
         slot_data = {
             'key': slot['key'], 'name': slot['name'], 'time': slot['time'], 'icon': slot['icon'],
+            'emoji': slot.get('emoji') or '🩸', 'type': slot['type'],
             'value': None, 'is_predicted': False, 'status': 'pending', 'compliance': None
         }
         measured_match = predicted_match = None
@@ -265,12 +262,7 @@ def get_dashboard_stats(db, user_id):
                 except Exception:
                     rh = -1
             is_pred = record['is_predicted']
-            matched = False
-            is_generic_post = '餐后' in rt and not ('早餐后' in rt or '午餐后' in rt or '晚餐后' in rt)
-            is_generic_pre = '餐前' in rt and not ('早餐前' in rt or '午餐前' in rt or '晚餐前' in rt or '晚饭前' in rt)
-
-            if slot['key'] == 'fasting' and '空腹' in rt or slot['key'] == 'post_exercise' and '运动后' in rt or slot['key'] == 'post_breakfast' and ('早餐后' in rt or (is_generic_post and 10 <= rh < 13)) or slot['key'] == 'post_lunch' and ('午餐后' in rt or (is_generic_post and 13 <= rh < 17)) or slot['key'] == 'pre_dinner' and ('晚饭前' in rt or '晚餐前' in rt or (is_generic_pre and 16 <= rh < 19)) or slot['key'] == 'post_dinner' and ('晚餐后' in rt or (is_generic_post and 19 <= rh < 23)) or slot['key'] == 'bedtime' and '睡前' in rt:
-                matched = True
+            matched = glucose_slots.match_slot(slot, rt, rh)
 
             if matched:
                 if not is_pred and measured_match is None:
@@ -302,11 +294,12 @@ def get_dashboard_stats(db, user_id):
             slot_data['value'] = cgm_match['value']
             slot_data['status'] = 'measured'
             slot_data['cgm'] = True
-            result = settings.check_glucose_compliance(cgm_match['value'], '空腹' if slot['key'] == 'fasting' else '餐后2小时')
+            result = settings.check_glucose_compliance(cgm_match['value'], glucose_slots.cgm_compliance_type(slot))
             slot_data['compliance'] = result['level']
         elif measured_match:
             slot_data['value'] = measured_match['value']
             slot_data['status'] = 'measured'
+            slot_data['measured_at'] = (measured_match['timestamp'] or '')[11:16]
             result = settings.check_glucose_compliance(measured_match['value'], measured_match['type'])
             slot_data['compliance'] = result['level']
         elif predicted_match:
@@ -327,10 +320,19 @@ def get_dashboard_stats(db, user_id):
 
     measured_count = sum(1 for s in today_overview if s['status'] == 'measured')
     predicted_count = sum(1 for s in today_overview if s['status'] == 'predicted')
+    # 已过点未测：待测槽位中时刻已过的（供首页「未测 / 待 CGM 回填」徽章，与 day_overview 同口径）
+    now_minutes = today.hour * 60 + today.minute
+    missed_count = sum(
+        1 for s in today_overview
+        if s['status'] == 'pending'
+        and glucose_slots.to_minutes(s.get('time')) is not None
+        and glucose_slots.to_minutes(s.get('time')) <= now_minutes
+    )
     today_completion = {
         'measured': measured_count,
         'predicted': predicted_count,
         'total': len(today_schedule),
+        'missed': missed_count,
         'percentage': int(measured_count / len(today_schedule) * 100)
     }
 
@@ -498,13 +500,21 @@ def get_dashboard_stats(db, user_id):
             latest_analysis['score_label'] = '需关注'
         days_val = latest_analysis.get('days') or 7
         latest_analysis['days_label'] = f'近{days_val}天'
+        # 分析是否过期：生成日期距今超过 7 天时前端要降调呈现（避免旧分析配着空数据看起来像故障）
+        try:
+            _ad = str(latest_analysis.get('analysis_date') or '')[:10]
+            latest_analysis['is_stale'] = bool(_ad) and (
+                datetime.date.fromisoformat(_ad) <= (app_now() - datetime.timedelta(days=7)).date())
+        except (ValueError, TypeError):
+            latest_analysis['is_stale'] = False
 
     return {
         'total_records': total_records,
         'today_str': today_str,
         'user': user_config,
         'compliance': compliance,
-        'compliance_badge': settings.get_badge_for_rate(compliance),
+        # None 时徽章仍需可序列化；前端只在 measured>0 且 compliance 非 None 时展示
+        'compliance_badge': settings.get_badge_for_rate(compliance if compliance is not None else 0),
         'today_compliance': today_compliance,
         'today_compliance_badge': settings.get_badge_for_rate(today_compliance) if today_compliance is not None else None,
         'glucose_targets': settings.GLUCOSE_TARGETS,

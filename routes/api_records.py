@@ -213,6 +213,9 @@ def add_record():
             diet_analysis = data.get('diet_analysis', '')
             is_predicted = data.get('is_predicted', 0)
             upsert = data.get('upsert', False)
+            # 「其他时间」随手记的血糖（前端 _adhoc 入口）：同一天可以有多条「临时」记录，
+            # 不走「同类型同日只许一条」的重复检查。只给这个入口用，AI 解析 / MCP / 批量导入仍严格。
+            ad_hoc = data.get('ad_hoc', False)
             distance = data.get('distance')
             duration = data.get('duration')
             heart_rate = data.get('heart_rate')
@@ -248,6 +251,7 @@ def add_record():
             diet_analysis = request.form.get('diet_analysis', '')
             is_predicted = request.form.get('is_predicted', 0)
             upsert = request.form.get('upsert', False)
+            ad_hoc = request.form.get('ad_hoc', False)
             distance = request.form.get('distance')
             duration = request.form.get('duration')
             heart_rate = request.form.get('heart_rate')
@@ -328,8 +332,9 @@ def add_record():
                     f"3 分钟内已有相同体重记录 (ID: {dup['id']}, 时间: {dup['timestamp']})",
                     status_code=409, error_type="duplicate",
                 )
-        elif value and float(value) > 0 and not _is_truthy(is_predicted):
-            # 血糖：同用户、同类型、同一天
+        elif (value and float(value) > 0 and not _is_truthy(is_predicted)
+              and not (r_type == '临时' and _is_truthy(ad_hoc))):
+            # 血糖：同用户、同类型、同一天；只有「临时 + ad_hoc」的随手记录可跳过
             c.execute("""SELECT id, timestamp, value
                 FROM records WHERE user_id = ? AND type = ? AND date(timestamp) = date(?)
                 AND is_predicted = 0 AND value > 0 AND systolic_pressure IS NULL AND weight IS NULL

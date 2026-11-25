@@ -3,6 +3,7 @@ import traceback
 
 from flask import Blueprint, jsonify, request
 
+import glucose_slots
 import settings
 from services import (
     backfill_post_exercise_predictions,
@@ -52,20 +53,22 @@ def trigger_prediction():
         force_update = data.get('force_update', False)
 
         results = []
+        # 该用户的作息表：预测时间点跟着用户的槽位走（没自定义 = 默认 6 个）
+        user_slots = glucose_slots.slots_from_user(user_manager.get_user(current_user_id))
 
         if prediction_type in ['all', 'fpg', '空腹']:
-            predict_morning_fpg(db, current_user_id)
+            predict_morning_fpg(db, current_user_id, slots=user_slots)
             results.append({'type': '空腹', 'status': 'triggered'})
 
         if prediction_type in ['all', 'post_exercise', '运动后']:
-            result = predict_post_exercise_glucose(db, current_user_id, target_date)
+            result = predict_post_exercise_glucose(db, current_user_id, target_date, slots=user_slots)
             if result:
                 results.append({'type': '运动后', 'status': 'success', 'value': result})
             else:
                 results.append({'type': '运动后', 'status': 'skipped', 'reason': '条件不满足或已存在'})
 
         if prediction_type in ['all', 'remaining', '剩余时间点']:
-            remaining_results = predict_remaining_glucose_slots(db, current_user_id, target_date, force_update=force_update)
+            remaining_results = predict_remaining_glucose_slots(db, current_user_id, target_date, force_update=force_update, slots=user_slots)
             if isinstance(remaining_results, list) and remaining_results:
                 for pred in remaining_results:
                     results.append({
@@ -221,15 +224,15 @@ def prediction_status():
         current_user_id = user_manager.get_current_user_id()
         today_str = app_today_str()
 
-        all_slots = [
-            {'key': 'fasting', 'name': '空腹', 'time': '07:15', 'type_patterns': ['空腹', '早空腹']},
-            {'key': 'post_exercise', 'name': '运动后', 'time': '08:45', 'type_patterns': ['运动后']},
-            {'key': 'post_breakfast', 'name': '早餐后2小时', 'time': '11:00', 'type_patterns': ['早餐后', '餐后2小时', '餐后1小时']},
-            {'key': 'post_lunch', 'name': '午餐后2小时', 'time': '14:30', 'type_patterns': ['午餐后']},
-            {'key': 'pre_dinner', 'name': '晚饭前', 'time': '17:30', 'type_patterns': ['晚饭前', '晚餐前', '餐前']},
-            {'key': 'post_dinner', 'name': '晚餐后2小时', 'time': '20:00', 'type_patterns': ['晚餐后']},
-            {'key': 'bedtime', 'name': '睡前', 'time': '22:00', 'type_patterns': ['睡前']}
-        ]
+        # 只列参与预测的槽位（关了预测的时间点不会生成预测，列出来永远是「待测」）
+        all_slots = []
+        for slot in glucose_slots.slots_from_user(user_manager.get_user(current_user_id)):
+            if not slot.get('predict', True):
+                continue
+            all_slots.append({
+                'key': slot['key'], 'name': slot['type'], 'time': slot['time'],
+                'type_patterns': glucose_slots.prediction_patterns(slot),
+            })
 
         c.execute("""
             SELECT id, type, value, timestamp, is_predicted, notes, verified_by_real_id, prediction_error
@@ -418,8 +421,9 @@ def backfill_predictions():
         current_user_id = user_manager.get_current_user_id()
 
         days = request.json.get('days', 30) if request.json else 30
+        user_slots = glucose_slots.slots_from_user(user_manager.get_user(current_user_id))
 
-        result = backfill_post_exercise_predictions(db, current_user_id, days)
+        result = backfill_post_exercise_predictions(db, current_user_id, days, slots=user_slots)
 
         return api_success(
             data=result,

@@ -609,7 +609,8 @@ class TestRealDBUserJourney:
             overview = {s['key']: s for s in overview_r.json['overview']}
             assert overview['fasting']['value'] == 6.5
             assert overview['fasting']['status'] == 'measured'
-            assert overview['post_exercise']['status'] == 'pending'
+            # 运动后已移出出厂默认（2026-11-25）：不在概览卡片里，读数走临时记一笔/CGM
+            assert 'post_exercise' not in overview
             assert overview['post_breakfast']['value'] == 8.5
             assert overview['post_breakfast']['status'] == 'measured'
             assert len(overview_r.json['exercises']) == 1

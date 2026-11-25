@@ -65,6 +65,7 @@ Monolithic Flask app (`app.py`) with Blueprint modules for routing. Single-page 
 | `routes/` | 11 Blueprint modules: auth, user, records, chat, dashboard, health, meds, prediction, admin, bone, checkup |
 | `ai_client.py` | AI call layer — one provider order shared by text/vision/report/chat: 端砚(Sage-A1.5)→ SenseNova → Agnes → ModelScope, configured in `settings.AI_PROVIDERS` |
 | `glucose_parser.py` | AI natural language/image → structured health records |
+| `glucose_slots.py` | 测量槽位唯一来源：每用户作息表存 `user_profiles.glucose_slots`（空 = 默认 6 个），校验/匹配/提示词规则都在这里，消费方一律经 `slots=` 参数接收 |
 | `checkup_parser.py` | 体检报告图片（照片或 PDF 页）→ 结构化指标（视觉模型只抄录，状态按参考范围自算） |
 | `bone_density.py` | 骨密度领域逻辑：T 值 WHO 分级、部位归一化、趋势汇总、入参校验 |
 | `bone_parser.py` | 骨密度（DXA）报告图片（照片或 PDF 页）→ 多部位 T/Z/BMD（视觉模型只抄录，一次报告出多条） |
@@ -150,8 +151,8 @@ ignore = ["E501", "E402", "E702"]  # E402/E702 for test files
 
 ## Testing
 
-- **Framework**: pytest 9.x, 30 test files, **1030 tests** + 2 skipped
-- **Coverage**: **100%** (3,527 statements, 0 missing) across all 27 source modules
+- **Framework**: pytest 9.x, 69 test files, **1836 tests** + 2 skipped
+- **Coverage**: **97%** (6,372 statements, 175 missing; CI threshold `fail_under=95`)
 - **CI threshold**: `fail_under=95` in `pyproject.toml`
 - **Test DB**: Each test gets a temp SQLite file via `db_info` fixture; `SUGAR_BEE_DB_PATH` env var set automatically
 - **Auth helper**: `client_authenticated` fixture creates `_test` user and logs in
@@ -216,7 +217,10 @@ ignore = ["E501", "E402", "E702"]  # E402/E702 for test files
 - **首页趋势卡片必须跟着模块开关走**（历史 bug）：`glucoseMonitorCard` / `bloodPressureChartCard` / `weightChartCard` 曾经无条件渲染，没开血糖的家人打开首页会看到一张只有绿色目标区间、一条数据都没有的「血糖趋势」图，像是自己的记录丢了。三张卡片现在都包在 `{% if 'xxx' in active_modules %}` 里；对应的 `initGlucoseChart` / `initBloodPressureChart` / `initWeightChart` 开头有 `if (!document.getElementById('xxx')) return;` 兜底——卡片不渲染时它们会被 JS 调用到（`changeBPRange` 等），缺这行就是 TypeError。血压/体重还有一层「没数据就 `display:none`」的 JS 兜底，但那只管有没有数据，管不了模块关没关
 - **`avg_glucose` 的黑名单要跟着新维度补**：`services/timeline_service.py` 用「value>0 且没有 systolic_pressure 且 type 不在黑名单」判断一条记录是不是血糖，黑名单漏一个类型就会把别的维度当血糖算（`体重` 漏过一次，日历上出现「血糖68 (0%)」）。前端 `generateCalendarEvents` 里的 `NON_GLUCOSE_TYPES` / `isGlucoseEntry` 是同一份规则，改一边要改另一边
 - **能量统计只在真记了饮食时显示**（两轮历史 bug）：后端恒按 `净热量 = 摄入 - (基础代谢 + 运动消耗)` 算，什么都没记的一天 `净热量 = 0 - 基础代谢` 也恒为负，于是日历徽章和每日详情天天写着「👍 减糖减脂 1417」，等于说「你躺着就减了 1417 大卡」。第一轮修法是「记了饮食**或**运动就显示」，第二轮用户反馈：只记运动的那天摄入是「未知」不是 0，「能量缺口」还是编的——最终口径收紧为 **必须有摄入数据（`cal_in > 0`）才显示**（2026-10-30 定稿）。徽章文案为「👍 能量缺口 X」（绿）/「⚠️ 能量盈余 X」（红），与日视图 chips 同口径。三个渲染点（`generateCalendarEvents` 的能量徽章、`showDayStats` 的 chips 行、`renderDayDetails` 的统计行）统一用 `hasEnergyData(stats)` 把关，`tests/test_home_energy_badge.py` 会卡住调用点数量和口径（判断里不许再出现 `cal_out_exercise`）
-- **CGM 槽位匹配口径：5 分钟窗口、窗口内 CGM 优先**（2026-10-29 定稿，勿改回 30 分钟）：三个入口必须同步——`routes/api_dashboard.py::api_day_overview`、`routes/api_prediction.py::prediction_status`、`services/dashboard_service.py::get_dashboard_stats`。规则：CGM 读数距槽位 ≤5 分钟才算数（6–30 分钟窗外回退手工记录）；`prediction_status` 里窗口内有 CGM 时**以 CGM 为准并重算预测误差**，不再只作「无手工记录时的兜底」。手工记录按 type 归槽（空腹→fasting），CGM 按时间贴近槽位，两套匹配逻辑不要混
+- **CGM 槽位匹配口径：5 分钟窗口、窗口内 CGM 优先**（2026-10-29 定稿，勿改回 30 分钟）：三个入口必须同步——`routes/api_dashboard.py::api_day_overview`、`routes/api_prediction.py::prediction_status`、`services/dashboard_service.py::get_dashboard_stats`。规则：CGM 读数距槽位 ≤5 分钟才算数（6–30 分钟窗外回退手工记录）；`prediction_status` 里窗口内有 CGM 时**以 CGM 为准并重算预测误差**，不再只作「无手工记录时的兜底」。手工记录按 type 归槽（空腹→fasting），CGM 按时间贴近槽位，两套匹配逻辑不要混。CGM 归槽后的**达标标准**（2026-11-25 用户拍板）：cgm_compliance_type 各槽位用自身类别标准——空腹/餐前/晚饭前按餐前（数值同空腹）、运动后按运动后（4.0-8.0，下限宽松防低血糖误报、上限 8.0 为用户拍板的个人基线）、睡前按睡前（5.0-8.0，夜间安全）、其余按餐后 2 小时；前后端（glucose_slots.cgm_compliance_type / app.js cgmComplianceType）已同口径，改一处必须同步另一处
+- **测量槽位唯一来源是 `glucose_slots.py`**（2026-11-24 落地，勿再硬编码 07:15）：每用户存 `user_profiles.glucose_slots`，空/坏 = 默认 6 个（按创始人父亲作息定；2026-11-25 运动后移出出厂默认，可在编辑器加回，历史变体「早餐前」仍能归槽）。类别只能从 `GLUCOSE_SLOT_TYPES` 白名单选（决定达标标准），用户可改名称/时刻/是否参与预测（≤12 个、时刻与类别不可重复）；保存与显示一律按时刻升序，新增槽位自动落进一天的时间线而不是表尾；**保存/读取按类别从 `DEFAULT_ALIASES_BY_TYPE` 恢复出厂同义词**（早餐前→运动后、晚餐前→晚饭前这类历史变体标签的归槽能力不能丢）。首页卡片、日概览、预测落库、AI 提示词都经 `slots=` 参数从它读——dashboard/prediction 的测试用精确 fetchone 序列驱动，带游标的函数不准在内部自查槽位。AI 识别时间规则：**用户明确说了时刻 → 原样保留；没说 → 才落槽位默认时刻**。突发记录走 `type='临时'` + `ad_hoc=True`（一天可多条、真实时刻不改写；AI/MCP/批量导入无此标记时同日同类型重复保护照旧）。**动态血糖仪开关**（`user_profiles.cgm_enabled`，首页槽位卡结论行旁）：开=常显灰色「⌛ CGM 自动回填 / 待 CGM 回填 N」徽章、不再催手动录入（CGM 导入本就自动归槽），关=缺测标红「未测 N」提醒录入；**已过点未测的统计在服务端**（`today_completion.missed`，dashboard_service 与 day_overview 同口径），首屏 Jinja 与 JS 刷新都显示。boot `cgmEnabled` 下发，切换即存即刷新（`POST /api/user/cgm`）。编辑器保存成功后整页刷新；`addSlotRow` 有等加载保护（弱网下抢先点添加不渲染空选项行）。`tests/test_glucose_slots.py` / `test_adhoc_glucose.py` / `test_parser_explicit_time.py` 卡住这些口径
+- **达标率空数据 = None，不是 0**（2026-11-24）：`get_dashboard_stats` 与 `/api/health_stats` 在近 7 天无血糖记录时返回 `compliance=None`，前端显示「近7天暂无血糖数据」而不是伪装成真实的「达标率 0%」；消费方不得把 None 当 0 参与计算或展示，新增消费点必须先判空
+- **语音录入走蚂蚁百灵 ASR**（2026-11-24，不再用浏览器 Web Speech API——Chrome 要连 Google 服务器国内不可用）：前端采 PCM 自封 WAV → `POST /api/chat/speech_to_text` → `ai_client.call_speech_to_text`。**双路设计：主路 `Ming-3.0-audio-flash` 逐字转写（chat 接口传音频，数字直接出阿拉伯数字），失败/空输出自动降级 `Ming-3.0-asr-tiny` 官方 transcriptions 接口**（实测四组案例 flash 保真度与格式更好、费用更低；药名类生僻词两家都会错，靠识别后人工确认兜底）。上游只收 **wav/mp3、≤10MB、≤30 秒**（前端自动截断）；录音依赖 `getUserMedia`，仅 HTTPS/本机可用，非安全上下文按钮会提前解释。上游 API 前有反爬 WAF：**短时间高频调用会 403 HTML 临时限流，冷却约几分钟（反复触发会延长），家庭日常用量碰不到**，代码已识别并返回 429+准确提示。key 在 `.env` 的 `ANTLING_API_KEY`（转售平台另配 `ANTLING_BASE_URL`），两个模型名均可配（`ANTLING_TRANSCRIBE_MODEL`/`ANTLING_ASR_MODEL`），未配置 key 时路由返回 503。`tests/test_speech_to_text.py` 卡住双路降级与路由行为
 - **默认头像唯一清单是 `utils/avatars.py`**：人物/动物各 9 个，文件在 `static/avatars/defaults/`；空头像按用户 ID 固定回退，主动选择写 `app_users.avatar`，已有上传图不可被回退覆盖。新增默认头像必须同步 SVG、清单和测试；`.gitignore` 与 `.dockerignore` 只给 `defaults/` 开例外，用户上传文件仍忽略
 - **Garmin 必须按用户隔离**：绑定关系存 `garmin_bindings`，token 只存 `.garmin_tokens/user_<id>/`，同步按当前用户写库；定时任务遍历全部绑定，不能再由 `GARMIN_EMAIL` 决定是否启动。老全局配置只作兼容，由服务器环境管理，网页解绑前须先移除旧配置，防止自动绑回
 - Frontend badge logic (`getBadgeForRate()`) must stay in sync: Python in `settings.py`, JS in `index.html`
@@ -230,7 +234,7 @@ ignore = ["E501", "E402", "E702"]  # E402/E702 for test files
 
 ## 环境差异（⚠️ 重要）
 
-> **生产平台：腾讯云轻量应用服务器**（2026-10-28 购入 Lighthouse 4C4G，一年期；IP 直连，无域名无 HTTPS，公网经 nginx → 容器）。原 Google Cloud Run + Cloud SQL 方案已弃用（`deploy/cloud-run.yaml`、Makefile 部署目标仅存档）。**部署、备份、故障处置、密钥清单一律看 `docs/RUNBOOK.md`**（唯一运维入口）；发版只走 `scripts/ops/deploy_app.sh`，别手打 rsync。
+> **生产平台：腾讯云轻量应用服务器**（2026-10-28 购入 Lighthouse 4C4G，一年期；IP 直连，无域名；HTTPS 443 已上线（自签 CA，设备需装一次根证书，见 RUNBOOK §7）；公网经 nginx → 容器）。原 Google Cloud Run + Cloud SQL 方案已弃用（`deploy/cloud-run.yaml`、Makefile 部署目标仅存档）。**部署、备份、故障处置、密钥清单一律看 `docs/RUNBOOK.md`**（唯一运维入口）；发版只走 `scripts/ops/deploy_app.sh`，别手打 rsync。
 
 | 场景 | 数据库 | 触发条件 |
 |------|--------|---------|

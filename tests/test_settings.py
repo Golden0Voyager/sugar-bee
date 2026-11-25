@@ -302,8 +302,11 @@ class TestGetAISystemPrompt:
         assert '空腹通常在' in prompt
 
     def test_daily_routine(self):
-        assert '07:15 空腹' in settings.DAILY_ROUTINE
-        assert '22:00 睡前' in settings.DAILY_ROUTINE
+        """DAILY_ROUTINE 已删（槽位唯一来源是 glucose_slots.DEFAULT_SLOTS）：用 routine_line 校验同等内容"""
+        import glucose_slots
+        line = glucose_slots.routine_line(glucose_slots.default_slots())
+        assert '07:15 空腹' in line
+        assert '22:00 睡前' in line
 
 
 class TestBMRCalculation:

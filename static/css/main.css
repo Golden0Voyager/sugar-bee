@@ -251,9 +251,9 @@
             background: linear-gradient(135deg, var(--md-secondary), var(--md-secondary-dark));
             border: none;
             color: white;
-            padding: 6px 0;
+            padding: 8px 16px;
             border-radius: 0 !important;
-            font-size: 0.75rem;
+            font-size: 0.875rem;
             font-weight: 600;
             box-shadow: 0 2px 10px rgba(139, 92, 246, 0.25);
             transition: box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
@@ -1595,8 +1595,8 @@
                 font-size: 0.95rem;
             }
             .overview-status .status-badge {
-                padding: 4px 10px;
-                font-size: 0.8rem;
+                padding: 4px 12px;
+                font-size: 0.875rem;
             }
             /* 弹窗近全宽 + safe area */
             .modal-dialog {
@@ -1803,6 +1803,27 @@
         }
 
         /* Phone */
+        /* 平板竖屏 / 电脑半屏窗口（481-700px）：与手机同样 4+3 换行，避免 7 个挤一行截断 */
+        @media (max-width: 700px) and (min-width: 481px) {
+            .glucose-slots-row {
+                flex-wrap: wrap !important;
+                justify-content: center !important;
+                gap: 8px !important;
+            }
+            .glucose-slot {
+                flex: 0 0 calc(25% - 6px) !important;
+                width: calc(25% - 6px);
+                padding: 12px 4px;
+                min-height: 96px;
+                aspect-ratio: auto;
+                overflow: visible;
+            }
+            .slot-icon { font-size: 1.2rem !important; }
+            .slot-value { font-size: 1.05rem !important; }
+            .slot-name { font-size: 1rem !important; font-weight: 500 !important; white-space: nowrap; }
+            .slot-time { font-size: 0.95rem !important; white-space: nowrap; }
+        }
+
         @media (max-width: 480px) {
             body {
                 font-size: 18px;
@@ -1979,13 +2000,22 @@
             }
             .slot-icon { font-size: 1.2rem !important; }
             .slot-value { font-size: 1.05rem !important; }
-            .slot-name { font-size: 0.95rem !important; font-weight: 500 !important; white-space: nowrap; }
-            .slot-time { font-size: 0.9rem !important; white-space: nowrap; }
+            .slot-name { font-size: 1rem !important; font-weight: 500 !important; white-space: nowrap; }
+            .slot-time { font-size: 0.95rem !important; white-space: nowrap; }
+            /* 前后翻页箭头加大到可用触控面积 */
+            .btn-overview-nav {
+                width: 44px;
+                height: 44px;
+            }
             /* AI 预测按钮手机端保持可读宽度 */
             .btn-ai-predict {
                 font-size: 0.85rem;
-                padding: 6px 10px;
-                min-height: 40px;
+                padding: 8px 12px;
+                min-height: 44px;
+            }
+            /* 输入框占位文字在窄屏折两行，固定 48px 会裁掉第二行（inline 样式需 !important 覆盖） */
+            #aiInput {
+                min-height: 76px !important;
             }
             /* 今日快捷信息卡片手机端单列放大 */
             .overview-quick-card {

@@ -258,7 +258,7 @@ class TestDashboardSkipsGlucoseQueries:
 
         assert result['avg_fasting_7d'] == 0
         assert result['max_glucose_7d'] == 0
-        assert result['compliance'] == 0
+        assert result['compliance'] is None  # 无数据 = None（前端显示暂无数据），不是 0%
         # 血糖专项 SQL 一次都不该出现
         executed_sql = ' '.join(call.args[0] for call in mock_c.execute.call_args_list)
         assert 'max_glucose' not in executed_sql

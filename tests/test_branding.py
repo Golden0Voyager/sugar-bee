@@ -408,7 +408,7 @@ class TestTutorialCopyMatchesModules:
     def test_compliance_line_only_for_glucose_users(self):
         """达标率只在血糖面板里存在，无血糖用户不该被告知有这个东西。"""
         html = self._html()
-        idx_glucose = html.index("<strong>今日概览</strong>：血糖一天 7 个时间点")
+        idx_glucose = html.index("血糖一天 {{ glucose_slots|length }} 个时间点")
         idx_compliance = html.index("<strong>达标率</strong>")
         idx_endif = html.index('{% endif %}', idx_glucose)
         assert idx_glucose < idx_compliance < idx_endif, '达标率那句必须包在血糖条件里'
