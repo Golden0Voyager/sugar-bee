@@ -60,7 +60,8 @@ case "$ONLY" in both|reader|writer) ;; *) echo "--only 只能是 reader / writer
 log() { printf '%s [%s] %s\n' "$(date '+%H:%M:%S')" "$1" "$2"; }
 die() { log ERROR "$2"; exit 1; }
 
-SSH_OPTS=(-i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=15)
+# 首次连接保存主机指纹，之后严格校验；指纹变化时立即中止。
+SSH_OPTS=(-i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15)
 RSYNC_SSH="ssh ${SSH_OPTS[*]}"
 RSYNC_OPTS=(-az --exclude __pycache__ --exclude '*.pyc')
 [ "$DRY_RUN" = "1" ] && RSYNC_OPTS+=(--dry-run --itemize-changes)

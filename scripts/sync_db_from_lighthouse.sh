@@ -54,7 +54,7 @@ else
   TIMEOUT_CMD=()
 fi
 
-SSH_CMD=(ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=15 "$SSH_USER@$SSH_HOST")
+SSH_CMD=(ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$SSH_USER@$SSH_HOST")
 
 mkdir -p "$LOCAL_DIR"
 
@@ -93,11 +93,11 @@ download_ok=0
 for attempt in 1 2 3; do
   rm -f "$tmp.gz" "$tmp"
   if [ ${#TIMEOUT_CMD[@]} -gt 0 ]; then
-    "${TIMEOUT_CMD[@]}" ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=no \
+    "${TIMEOUT_CMD[@]}" ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
         -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 \
         "$SSH_USER@$SSH_HOST" "gzip -6 -c '$remote_path'" > "$tmp.gz" 2>/dev/null
   else
-    ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=no \
+    ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
         -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 \
         "$SSH_USER@$SSH_HOST" "gzip -6 -c '$remote_path'" > "$tmp.gz" 2>/dev/null
   fi
