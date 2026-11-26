@@ -285,11 +285,12 @@ def _seconds_to_minutes(v):
     return int(v // 60) if v is not None and v > 0 else None
 
 
-def sync_daily_metrics(user_id, days=14):
+def sync_daily_metrics(user_id, days=14, backfill=False):
     """拉取近 N 天 Garmin 每日生理指标（静息心率/HRV/睡眠/压力/身体电量/血氧）
     并逐日 upsert 进 garmin_daily_metrics。
 
-    - 增量：从库里该用户已同步的最后一天开始，避免重复请求
+    - 增量（默认）：从库里该用户已同步的最后一天开始，避免重复请求；
+      backfill=True 时按 days 全窗口重拉（幂等），用于修复旧数据/补历史
     - 单个指标失败置 None，整天全败才计入 failed，不阻塞活动同步
     - 返回 {'synced': n, 'failed': k, 'from': date, 'to': date}
     """
@@ -304,7 +305,7 @@ def sync_daily_metrics(user_id, days=14):
         c.execute("SELECT MAX(date) FROM garmin_daily_metrics WHERE user_id=?", (user_id,))
         row = c.fetchone()
         last_synced = row[0] if row else None
-        if last_synced:
+        if last_synced and not backfill:
             with contextlib.suppress(ValueError):
                 last_day = _date.fromisoformat(str(last_synced)[:10])
                 if last_day > start_date:
@@ -322,7 +323,18 @@ def sync_daily_metrics(user_id, days=14):
                 continue
             day_values = {}
             with contextlib.suppress(Exception):
-                day_values['resting_hr'] = _as_int(_deep_get(client.get_rhr_day(day_str), 'restingHeartRate'))
+                rhr_raw = client.get_rhr_day(day_str)
+                rhr_list = _deep_get(rhr_raw, 'WELLNESS_RESTING_HEART_RATE')
+                if isinstance(rhr_list, list):
+                    # 列表里找当天的那个点（通常只有一个）
+                    item = next((x for x in rhr_list
+                                 if isinstance(x, dict) and x.get('calendarDate') == day_str), None)
+                    if item is None:
+                        item = next((x for x in rhr_list if isinstance(x, dict)), None)
+                    rhr = item.get('value') if isinstance(item, dict) else None
+                else:
+                    rhr = _deep_get(rhr_raw, 'restingHeartRate')
+                day_values['resting_hr'] = _as_int(rhr)
             with contextlib.suppress(Exception):
                 day_values['hrv'] = _as_int(_deep_get(client.get_hrv_data(day_str), 'lastNightAvg'))
             with contextlib.suppress(Exception):
@@ -336,7 +348,11 @@ def sync_daily_metrics(user_id, days=14):
                 if isinstance(sleep_scores, dict):
                     day_values['sleep_score'] = _as_int(_deep_get(sleep_scores.get('overall', {}), 'value'))
             with contextlib.suppress(Exception):
-                day_values['stress_avg'] = _as_int(_deep_get(client.get_stress_data(day_str), 'averageStressLevel'))
+                stress_raw = client.get_stress_data(day_str)
+                stress = _deep_get(stress_raw, 'avgStressLevel')
+                if stress is None:
+                    stress = _deep_get(stress_raw, 'averageStressLevel')
+                day_values['stress_avg'] = _as_int(stress)
             with contextlib.suppress(Exception):
                 battery = client.get_body_battery(day_str)
                 charged = _deep_get(battery, 'charged')
@@ -345,7 +361,7 @@ def sync_daily_metrics(user_id, days=14):
                 day_values['body_battery_high'] = _as_int(charged)
             with contextlib.suppress(Exception):
                 spo2 = client.get_spo2_data(day_str)
-                for k in ('avgValue', 'averageSpo2', 'spo2Value'):
+                for k in ('averageSpO2', 'avgValue', 'averageSpo2', 'spo2Value'):
                     got = _deep_get(spo2, k)
                     if got is not None:
                         day_values['spo2_avg'] = _as_int(got)

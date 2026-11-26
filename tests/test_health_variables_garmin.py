@@ -36,10 +36,16 @@ CREATE TABLE IF NOT EXISTS garmin_daily_metrics (
 
 
 class FakeClient:
-    """返回形状照抄 garminconnect 实测（故意做深嵌套，卡住 _deep_get 的容错提取）。"""
+    """返回形状照抄生产实测（2026-11-26 服务器逐键核对过），卡住提取逻辑。"""
 
     def get_rhr_day(self, d):
-        return {'restingHeartRate': 62}
+        return {
+            'userProfileId': 144527190,
+            'allMetrics': {'metricsMap': {
+                'WELLNESS_RESTING_HEART_RATE': [{'value': 56.0, 'calendarDate': d}],
+            }},
+            'groupedMetrics': None,
+        }
 
     def get_hrv_data(self, d):
         return {'hrv': {'lastNightAvg': 48.3}}
@@ -57,14 +63,16 @@ class FakeClient:
         }
 
     def get_stress_data(self, d):
-        return {'averageStressLevel': 25}
+        return {'calendarDate': d, 'avgStressLevel': 25, 'maxStressLevel': 98}
 
     def get_body_battery(self, d):
         # 实测是 [{...}] 列表形状，charged 是全天序列
         return [{'charged': [45, 78]}]
 
     def get_spo2_data(self, d):
-        return {'avgValue': 96.0}
+        # 手表没记血氧时这些键都是 null —— 属实，不算提取失败
+        return {'calendarDate': d, 'averageSpO2': 96.0, 'lowestSpO2': 91,
+                'avgSleepSpO2': None, 'spO2HourlyAverages': None}
 
 
 class BoomClient:
@@ -114,8 +122,8 @@ class TestSyncDailyMetrics:
             " awake_minutes, sleep_score, stress_avg, body_battery_high, spo2_avg"
             " FROM garmin_daily_metrics WHERE user_id=1 AND date='2026-11-23'"
         ).fetchone()
-        # 62 | 48.3→48 | 25200s→420 | 4800s→80 | 4200s→70 | 1800s→30 | 78 | 25 | 78(列表取max) | 96
-        assert row == (62, 48, 420, 80, 70, 30, 78, 25, 78, 96)
+        # 56 | 48.3→48 | 25200s→420 | 4800s→80 | 4200s→70 | 1800s→30 | 78 | 25 | 78(列表取max) | 96
+        assert row == (56, 48, 420, 80, 70, 30, 78, 25, 78, 96)
         assert sync_env.execute(
             "SELECT COUNT(*) FROM garmin_daily_metrics WHERE date='2026-11-24'").fetchone()[0] == 0
 
@@ -141,7 +149,20 @@ class TestSyncDailyMetrics:
         refreshed = sync_env.execute(
             "SELECT resting_hr FROM garmin_daily_metrics WHERE user_id=1 AND date='2026-11-20'"
         ).fetchone()[0]
-        assert refreshed == 62, "已存在的行应被 ON CONFLICT UPDATE 刷新"
+        assert refreshed == 56, "已存在的行应被 ON CONFLICT UPDATE 刷新"
+
+    def test_backfill_repulls_full_window(self, sync_env):
+        """backfill=True 忽略增量起点，按 days 全窗口重拉（修复旧数据用）。"""
+        from services.garmin_service import sync_daily_metrics
+        sync_env.execute(
+            "INSERT INTO garmin_daily_metrics (user_id, date, resting_hr, hrv) VALUES (1, '2026-11-20', 75, NULL)")
+        result = sync_daily_metrics(1, days=7, backfill=True)
+        assert result['from'] == '2026-11-17'
+        assert result['synced'] == 7
+        refreshed = sync_env.execute(
+            "SELECT resting_hr FROM garmin_daily_metrics WHERE user_id=1 AND date='2026-11-20'"
+        ).fetchone()[0]
+        assert refreshed == 56
 
     def test_all_metrics_failed_counts_failed(self, sync_env):
         """整天全炸：计入 failed，不落行，不抛异常。"""
@@ -163,7 +184,7 @@ class TestSyncDailyMetrics:
         row = sync_env.execute(
             "SELECT resting_hr, stress_avg FROM garmin_daily_metrics WHERE user_id=1 AND date='2026-11-23'"
         ).fetchone()
-        assert row == (62, None)
+        assert row == (56, None)
 
 
 # ============================================================
