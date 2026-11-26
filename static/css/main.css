@@ -1803,7 +1803,7 @@
         }
 
         /* Phone */
-        /* 平板竖屏 / 电脑半屏窗口（481-700px）：与手机同样 4+3 换行，避免 7 个挤一行截断 */
+        /* 平板竖屏 / 电脑半屏窗口（481-700px）：与手机同样每行 3 个，出厂 6 槽位正好 3+3 两行（原 4 列为 7 槽位时代设计） */
         @media (max-width: 700px) and (min-width: 481px) {
             .glucose-slots-row {
                 flex-wrap: wrap !important;
@@ -1811,8 +1811,8 @@
                 gap: 8px !important;
             }
             .glucose-slot {
-                flex: 0 0 calc(25% - 6px) !important;
-                width: calc(25% - 6px);
+                flex: 0 0 calc(33.333% - 6px) !important;
+                width: calc(33.333% - 6px);
                 padding: 12px 4px;
                 min-height: 96px;
                 aspect-ratio: auto;
@@ -1975,7 +1975,7 @@
                 display: inline-flex;
                 align-items: center;
             }
-            /* 血糖槽位手机端改为 4+3 居中网格 */
+            /* 血糖槽位手机端每行 3 个：出厂 6 槽位正好 3+3 两行均衡（原 4 列为 7 槽位设计，改 6 后变 4+2） */
             .glucose-slots-row {
                 overflow-x: visible;
                 -webkit-overflow-scrolling: auto;
@@ -1989,8 +1989,8 @@
                 display: none;
             }
             .glucose-slot {
-                flex: 0 0 calc(25% - 6px) !important;
-                width: calc(25% - 6px);
+                flex: 0 0 calc(33.333% - 6px) !important;
+                width: calc(33.333% - 6px);
                 padding: 12px 4px;
                 min-width: auto;
                 min-height: 96px;
