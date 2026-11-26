@@ -503,9 +503,11 @@ class TestTodayGarminCard:
             " VALUES (?,?,?,?,?,?,?,?,?)", (uid, '2026-11-25', 56, 25, 395, 116, 74, 40, 60))
         conn.commit()
         conn.close()
-        html = client_authenticated.get('/').get_data(as_text=True)
+        with patch('services.garmin_service.has_garmin_binding', return_value=False):
+            html = client_authenticated.get('/').get_data(as_text=True)
         assert '昨晚睡眠' in html and '静息心率' in html and '身体电量' in html
-        assert html.index('手表') < html.index('用药'), '手表卡应在用药卡之前'
+        assert html.index('data-quick-card="garmin"') < html.index('data-quick-card="medication"'), \
+            '手表卡应在用药卡之前'
 
     def test_home_hides_watch_card_without_data(self, client_authenticated, isolate_db):
         """没同步过数据 → 完全没有手表卡。"""
