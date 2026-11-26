@@ -7327,7 +7327,7 @@
                                     <small class="d-block" style="opacity: 0.7; font-size: 0.72rem;">${generatedAt} 生成</small>
                                     ${glucoseSummary ? `<div class="small mt-1" style="opacity: 0.95;"><i class="bi bi-droplet me-1"></i>血糖 ${escapeHtml(glucoseSummary)}</div>` : ''}
                                     ${chipHtml ? `<div class="d-flex flex-wrap gap-1 mt-2">${chipHtml}</div>` : ''}
-                                    ${(analysis.analysis_date && (new Date(String(analysis.analysis_date).slice(0, 10)) <= new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10))) ? '<small class="d-block mt-1" style="opacity: 0.85; font-size: 0.72rem;"><i class="bi bi-clock-history me-1"></i>最近没有新数据，这是基于当时记录的分析</small>' : ''}
+                                    ${(analysis.analysis_date && (String(analysis.analysis_date).slice(0, 10) <= localDateString(new Date(Date.now() - 7 * 86400000)))) ? '<small class="d-block mt-1" style="opacity: 0.85; font-size: 0.72rem;"><i class="bi bi-clock-history me-1"></i>最近没有新数据，这是基于当时记录的分析</small>' : ''}
                                 </div>
                             </div>
                             <button class="btn btn-link text-white p-0 flex-shrink-0"
@@ -9017,6 +9017,90 @@
             showToast('查找重复记录失败: ' + e.message, 'danger');
         }
     }
+
+    // ========== 今日记录：横滑与按用户保存显示偏好 ==========
+    let quickInfoHidden = Array.isArray(B.quickInfoHidden) ? [...B.quickInfoHidden] : [];
+    let quickInfoSaving = false;
+
+    function quickInfoControls() {
+        return [...document.querySelectorAll('.quick-info-toggle, #quickInfoReset')];
+    }
+
+    function syncQuickInfoControls() {
+        document.querySelectorAll('[data-quick-info-option]').forEach(input => {
+            input.checked = !quickInfoHidden.includes(input.dataset.quickInfoOption);
+        });
+    }
+
+    function applyQuickInfoVisibility() {
+        const cards = [...document.querySelectorAll('[data-quick-card]')];
+        cards.forEach(card => {
+            card.hidden = quickInfoHidden.includes(card.dataset.quickCard);
+        });
+        const visibleCount = cards.filter(card => !card.hidden).length;
+        const empty = document.getElementById('quickInfoEmpty');
+        if (empty) {
+            empty.hidden = visibleCount > 0;
+            empty.textContent = cards.length
+                ? '所有子面板均已隐藏，可在「显示设置」中恢复'
+                : '今日暂无可展示的记录';
+        }
+    }
+
+    function scrollQuickInfo(direction) {
+        const grid = document.getElementById('quickInfoGrid');
+        if (!grid) return;
+        grid.scrollBy({ left: direction * Math.max(260, grid.clientWidth * 0.75), behavior: 'smooth' });
+    }
+
+    async function saveQuickInfoVisibility() {
+        if (quickInfoSaving) return;
+        const previous = [...quickInfoHidden];
+        quickInfoHidden = [...document.querySelectorAll('[data-quick-info-option]')]
+            .filter(input => !input.checked)
+            .map(input => input.dataset.quickInfoOption);
+        applyQuickInfoVisibility();
+        quickInfoSaving = true;
+        quickInfoControls().forEach(control => { control.disabled = true; });
+        try {
+            const result = await apiCall('/api/user/quick-info', {
+                method: 'POST',
+                body: JSON.stringify({ hidden_cards: quickInfoHidden })
+            }, { showLoading: false, onError: () => {} });
+            // apiCall 会把网络/HTTP 错误转换成 null；不能把 null 当成保存成功。
+            if (!result || result.status !== 'success') {
+                throw new Error('服务器未确认保存');
+            }
+            if (result.data && Array.isArray(result.data.hidden_cards)) {
+                quickInfoHidden = result.data.hidden_cards;
+            }
+            showToast('显示设置已保存', 'success');
+        } catch (e) {
+            quickInfoHidden = previous;
+            syncQuickInfoControls();
+            applyQuickInfoVisibility();
+            showToast('保存失败，已恢复原设置：' + (e.message || e), 'danger');
+        } finally {
+            quickInfoSaving = false;
+            quickInfoControls().forEach(control => { control.disabled = false; });
+        }
+    }
+
+    function initQuickInfoVisibility() {
+        syncQuickInfoControls();
+        applyQuickInfoVisibility();
+        document.querySelectorAll('[data-quick-info-option]').forEach(input => {
+            input.addEventListener('change', saveQuickInfoVisibility);
+        });
+        const reset = document.getElementById('quickInfoReset');
+        if (reset) {
+            reset.addEventListener('click', () => {
+                document.querySelectorAll('[data-quick-info-option]').forEach(input => { input.checked = true; });
+                saveQuickInfoVisibility();
+            });
+        }
+    }
+    document.addEventListener('DOMContentLoaded', initQuickInfoVisibility);
 
     // ========== User Switching Functions ==========
     let currentUserId = null;

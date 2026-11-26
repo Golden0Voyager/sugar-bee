@@ -154,3 +154,84 @@ class TestGenerateStoresRecommendations:
         assert '空腹 1/2' in prompt
         assert '达标情况' in prompt
         assert '只有以下四个小节' in prompt
+
+
+class TestHealthStatisticsRegressions:
+    @patch('services.health_service.AI_AVAILABLE', True)
+    @patch('services.health_service.call_ai')
+    def test_diet_daily_average_sums_all_meals_first(self, mock_ai):
+        """两天分别摄入 1800 和 600，日均为 1200，而不是四条记录的平均 600。"""
+        from services.health_service import generate_health_analysis
+        mock_ai.return_value = '综合健康得分: 80'
+        mock_c = MagicMock()
+        mock_c.fetchone.return_value = None
+        mock_c.fetchall.side_effect = [
+            [], [], [],
+            [
+                (600, 20, None, '', '', '早餐', '2026-11-25 07:30:00'),
+                (600, 30, None, '', '', '午餐', '2026-11-25 12:00:00'),
+                (600, 50, None, '', '', '晚餐', '2026-11-25 18:00:00'),
+                (600, 60, None, '', '', '午餐', '2026-11-26 12:00:00'),
+            ],
+            [], [], [], [],
+        ]
+        mock_db = MagicMock()
+        mock_db.cursor.return_value = mock_c
+
+        assert generate_health_analysis(mock_db, user_id=1)['success'] is True
+        prompt = mock_ai.call_args[0][0]
+        assert '记录 2 天，日均摄入 1200 kcal，日均碳水 80.0 g' in prompt
+
+    @patch('services.health_service.app_now')
+    @patch('services.health_service.AI_AVAILABLE', True)
+    @patch('services.health_service.call_ai')
+    def test_adherence_uses_started_plan_window(self, mock_ai, mock_now):
+        """今天新开的每日两次方案只应服两次，不能按完整七天计算。"""
+        from datetime import datetime
+
+        from services.health_service import generate_health_analysis
+        mock_now.return_value = datetime(2026, 11, 26, 12, 0, 0)
+        mock_ai.return_value = '综合健康得分: 80'
+        plan = ('二甲双胍', '500mg', '1', '片', 2, '餐前', 'long_term',
+                '2026-11-26', '', 'daily', '', None)
+        mock_c = MagicMock()
+        mock_c.fetchone.return_value = None
+        mock_c.fetchall.side_effect = [
+            [], [], [], [], [plan], [], [(1, '二甲双胍', 2)], [],
+        ]
+        mock_db = MagicMock()
+        mock_db.cursor.return_value = mock_c
+
+        result = generate_health_analysis(mock_db, user_id=1)
+        assert result['success'] is True
+        prompt = mock_ai.call_args[0][0]
+        assert '服药依从性: 100%（按计划应服 2 次，实服 2 次）' in prompt
+        adherence_sql = next(
+            call.args[0] for call in mock_c.execute.call_args_list
+            if 'FROM medication_logs ml' in call.args[0]
+        )
+        assert 'ml.log_date >= mp.start_date' in adherence_sql
+        assert 'ml.log_date <= mp.end_date' in adherence_sql
+        assert 'mp.is_active = 1' in adherence_sql
+
+    def test_expected_doses_respect_frequency_and_end_date(self):
+        from datetime import date
+
+        from services.health_service import _expected_doses_for_plan
+
+        def plan(start, frequency='daily', detail='', end=None):
+            return ('药品', '', '1', '片', 1, '', 'long_term', start, '',
+                    frequency, detail, end)
+
+        today = date(2026, 11, 26)
+        assert _expected_doses_for_plan(plan('2026-11-01', 'weekly', 'Monday'), today, 7) == 1
+        assert _expected_doses_for_plan(plan('2026-11-20', 'every_n_days', '3'), today, 7) == 3
+        assert _expected_doses_for_plan(plan('2026-11-01', end='2026-11-22'), today, 7) == 3
+        assert _expected_doses_for_plan(plan('2026-11-01', 'biweekly'), today, 7) == 7
+        assert _expected_doses_for_plan(plan('2026-11-27'), today, 7) == 0
+
+    def test_stale_analysis_compares_local_iso_dates(self):
+        with open('static/js/app.js', encoding='utf-8') as f:
+            js = f.read()
+        assert 'String(analysis.analysis_date).slice(0, 10)' in js
+        assert 'localDateString(new Date(Date.now() - 7 * 86400000))' in js

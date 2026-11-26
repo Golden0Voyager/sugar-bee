@@ -61,7 +61,7 @@ class UserManager:
                p.name, p.birth_year, p.birth_month, p.birth_day, p.height, p.weight, p.gender, p.target_weight,
                p.default_meals, p.target_ranges, p.enabled_modules,
                p.app_name, p.app_emoji, p.app_tagline, p.persona, p.garmin_sync_days,
-               p.glucose_slots, p.cgm_enabled
+               p.glucose_slots, p.cgm_enabled, p.quick_info_hidden
         FROM app_users u
         LEFT JOIN user_profiles p ON u.id = p.user_id
     """
@@ -71,7 +71,7 @@ class UserManager:
         """将 SQL 查询行解析为用户字典（JSON 字段反序列化）"""
         user = dict(row)
         for field, default in [('enabled_modules', []), ('default_meals', {}), ('target_ranges', {}),
-                               ('glucose_slots', None)]:
+                               ('glucose_slots', []), ('quick_info_hidden', [])]:
             if user.get(field):
                 try:
                     user[field] = json.loads(user[field])
@@ -214,13 +214,14 @@ class UserManager:
         target_ranges / enabled_modules / target_weight 等。
         支持 key:name, birth_year, height, weight, gender, target_weight,
         default_meals, target_ranges (别名 target), enabled_modules,
+        glucose_slots, quick_info_hidden,
         app_name, app_emoji, app_tagline, persona。
         JSON 字段会自动 dumps。
         """
         if not partial_data:
             return
 
-        json_fields = {'default_meals', 'target_ranges', 'enabled_modules', 'glucose_slots'}
+        json_fields = {'default_meals', 'target_ranges', 'enabled_modules', 'glucose_slots', 'quick_info_hidden'}
         scalar_fields = {'name', 'birth_year', 'birth_month', 'birth_day', 'height', 'weight', 'gender', 'target_weight',
                          'app_name', 'app_emoji', 'app_tagline', 'persona', 'garmin_sync_days'}
         aliases = {'target': 'target_ranges'}
@@ -244,7 +245,7 @@ class UserManager:
                 set_clauses.append(f"{col} = ?")
                 values.append(value)
             elif col in json_fields:
-                default = [] if col == 'enabled_modules' else {}
+                default = [] if col in {'enabled_modules', 'glucose_slots', 'quick_info_hidden'} else {}
                 set_clauses.append(f"{col} = ?")
                 values.append(json.dumps(value if value is not None else default))
 

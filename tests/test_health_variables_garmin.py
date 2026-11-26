@@ -511,3 +511,47 @@ class TestTodayGarminCard:
         """没同步过数据 → 完全没有手表卡。"""
         html = client_authenticated.get('/').get_data(as_text=True)
         assert '昨晚睡眠' not in html
+
+
+class TestGarminMetricRegressions:
+    def test_rate_limit_stops_remaining_metric_requests(self):
+        """限流不是单指标空数据：立即中止，不能继续打后续接口。"""
+        from services.garmin_service import (
+            GarminConnectTooManyRequestsError,
+            sync_daily_metrics,
+        )
+        conn = make_conn()
+        client = MagicMock()
+        client.get_rhr_day.side_effect = GarminConnectTooManyRequestsError('rate limit')
+        with patch('services.garmin_service.app_today', return_value=date(2026, 11, 24)), \
+             patch('services.garmin_service._get_client', return_value=client), \
+             patch('services.garmin_service.get_raw_conn', return_value=conn), \
+             patch('services.garmin_service.put_raw_conn'):
+            with pytest.raises(RuntimeError, match='请求过于频繁'):
+                sync_daily_metrics(1, days=1)
+        client.get_hrv_data.assert_not_called()
+        client.get_sleep_data.assert_not_called()
+        assert conn.execute('SELECT COUNT(*) FROM garmin_daily_metrics').fetchone()[0] == 0
+        conn.close()
+
+    def test_full_metrics_falls_back_to_latest_non_empty_day(self):
+        from services.garmin_service import get_latest_metrics_full
+        conn = make_conn([
+            (1, '2026-11-25', None, None),
+            (1, '2026-11-24', 55, 40),
+        ])
+        with patch('services.garmin_service.get_raw_conn', return_value=conn), \
+             patch('services.garmin_service.put_raw_conn'):
+            data = get_latest_metrics_full(1)
+        assert data['date'] == '2026-11-24'
+        assert data['resting_hr'] == 55
+        assert data['hrv'] == 40
+        conn.close()
+
+    def test_full_metrics_ignores_all_empty_days(self):
+        from services.garmin_service import get_latest_metrics_full
+        conn = make_conn([(1, '2026-11-25', None, None)])
+        with patch('services.garmin_service.get_raw_conn', return_value=conn), \
+             patch('services.garmin_service.put_raw_conn'):
+            assert get_latest_metrics_full(1) is None
+        conn.close()

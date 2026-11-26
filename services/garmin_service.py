@@ -285,6 +285,17 @@ def _seconds_to_minutes(v):
     return int(v // 60) if v is not None and v > 0 else None
 
 
+@contextlib.contextmanager
+def _ignore_metric_failure():
+    """单个指标失败可跳过；限流必须立即中止，避免继续请求加重限流。"""
+    try:
+        yield
+    except GarminConnectTooManyRequestsError:
+        raise
+    except Exception:
+        pass
+
+
 def sync_daily_metrics(user_id, days=14, backfill=False):
     """拉取近 N 天 Garmin 每日生理指标（静息心率/HRV/睡眠/压力/身体电量/血氧）
     并逐日 upsert 进 garmin_daily_metrics。
@@ -322,7 +333,7 @@ def sync_daily_metrics(user_id, days=14, backfill=False):
                 day += timedelta(days=1)
                 continue
             day_values = {}
-            with contextlib.suppress(Exception):
+            with _ignore_metric_failure():
                 rhr_raw = client.get_rhr_day(day_str)
                 rhr_list = _deep_get(rhr_raw, 'WELLNESS_RESTING_HEART_RATE')
                 if isinstance(rhr_list, list):
@@ -335,9 +346,9 @@ def sync_daily_metrics(user_id, days=14, backfill=False):
                 else:
                     rhr = _deep_get(rhr_raw, 'restingHeartRate')
                 day_values['resting_hr'] = _as_int(rhr)
-            with contextlib.suppress(Exception):
+            with _ignore_metric_failure():
                 day_values['hrv'] = _as_int(_deep_get(client.get_hrv_data(day_str), 'lastNightAvg'))
-            with contextlib.suppress(Exception):
+            with _ignore_metric_failure():
                 sleep_data = client.get_sleep_data(day_str)
                 day_values['sleep_minutes'] = _seconds_to_minutes(_deep_get(sleep_data, 'sleepTimeSeconds'))
                 day_values['deep_sleep_minutes'] = _seconds_to_minutes(_deep_get(sleep_data, 'deepSleepSeconds'))
@@ -347,19 +358,19 @@ def sync_daily_metrics(user_id, days=14, backfill=False):
                 sleep_scores = _deep_get(sleep_data, 'sleepScores')
                 if isinstance(sleep_scores, dict):
                     day_values['sleep_score'] = _as_int(_deep_get(sleep_scores.get('overall', {}), 'value'))
-            with contextlib.suppress(Exception):
+            with _ignore_metric_failure():
                 stress_raw = client.get_stress_data(day_str)
                 stress = _deep_get(stress_raw, 'avgStressLevel')
                 if stress is None:
                     stress = _deep_get(stress_raw, 'averageStressLevel')
                 day_values['stress_avg'] = _as_int(stress)
-            with contextlib.suppress(Exception):
+            with _ignore_metric_failure():
                 battery = client.get_body_battery(day_str)
                 charged = _deep_get(battery, 'charged')
                 if isinstance(charged, list):
                     charged = max((x for x in charged if x is not None), default=None)
                 day_values['body_battery_high'] = _as_int(charged)
-            with contextlib.suppress(Exception):
+            with _ignore_metric_failure():
                 spo2 = client.get_spo2_data(day_str)
                 for k in ('averageSpO2', 'avgValue', 'averageSpo2', 'spo2Value'):
                     got = _deep_get(spo2, k)
@@ -433,7 +444,13 @@ def get_latest_metrics_full(user_id):
             "SELECT date, resting_hr, hrv, sleep_minutes, deep_sleep_minutes,"
             " light_sleep_minutes, rem_sleep_minutes, awake_minutes, sleep_score,"
             " stress_avg, body_battery_high, body_battery_low, spo2_avg"
-            " FROM garmin_daily_metrics WHERE user_id = ? ORDER BY date DESC LIMIT 1",
+            " FROM garmin_daily_metrics WHERE user_id = ?"
+            " AND (resting_hr IS NOT NULL OR hrv IS NOT NULL OR sleep_minutes IS NOT NULL"
+            " OR deep_sleep_minutes IS NOT NULL OR light_sleep_minutes IS NOT NULL"
+            " OR rem_sleep_minutes IS NOT NULL OR awake_minutes IS NOT NULL"
+            " OR sleep_score IS NOT NULL OR stress_avg IS NOT NULL"
+            " OR body_battery_high IS NOT NULL OR body_battery_low IS NOT NULL OR spo2_avg IS NOT NULL)"
+            " ORDER BY date DESC LIMIT 1",
             (user_id,))
         row = c.fetchone()
     finally:
@@ -443,7 +460,7 @@ def get_latest_metrics_full(user_id):
     keys = ('date', 'resting_hr', 'hrv', 'sleep_minutes', 'deep_sleep_minutes',
             'light_sleep_minutes', 'rem_sleep_minutes', 'awake_minutes', 'sleep_score',
             'stress_avg', 'body_battery_high', 'body_battery_low', 'spo2_avg')
-    data = dict(zip(keys, row))
+    data = dict(zip(keys, row, strict=True))
     data['sleep_hours'] = round(data['sleep_minutes'] / 60, 1) if data['sleep_minutes'] else None
     return data
 

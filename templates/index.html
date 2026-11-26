@@ -392,17 +392,51 @@
             {% set has_bp = 'blood_pressure' in active_modules %}
             {% set has_weight = 'weight' in active_modules %}
             {% set has_med = 'medication' in active_modules %}
-            {% set has_garmin_card = stats.get('today_garmin') is not none %}
-            {% set has_quick_info = has_exercise or has_bp or has_weight or has_med or has_garmin_card %}
-            <div class="mt-3 mb-2 d-flex justify-content-between align-items-center overview-quick-header" data-bs-toggle="collapse" data-bs-target="#quickInfoCollapse" aria-expanded="{{ 'true' if has_quick_info else 'false' }}" role="button" style="cursor: pointer;">
+            {% set has_garmin_data = stats.get('today_garmin') is not none %}
+            {% set show_exercise = has_exercise and 'exercise' not in quick_info_hidden %}
+            {% set show_bp = has_bp and 'blood_pressure' not in quick_info_hidden %}
+            {% set show_weight = has_weight and 'weight' not in quick_info_hidden %}
+            {% set show_garmin = has_garmin_data and 'garmin' not in quick_info_hidden %}
+            {% set show_med = has_med and 'medication' not in quick_info_hidden %}
+            {% set has_quick_options = has_exercise or has_bp or has_weight or has_med or has_garmin_data %}
+            {% set has_quick_info = show_exercise or show_bp or show_weight or show_med or show_garmin %}
+            <div class="mt-3 mb-2 d-flex justify-content-between align-items-center overview-quick-header" data-bs-toggle="collapse" data-bs-target="#quickInfoCollapse" aria-expanded="{{ 'true' if has_quick_options else 'false' }}" role="button" style="cursor: pointer;">
                 <h5 class="mb-0" style="font-size: 1.05rem;">今日记录</h5>
-                <i class="bi bi-chevron-down collapse-toggle-icon"></i>
+                <div class="d-flex align-items-center gap-1">
+                    <button type="button" class="btn btn-outline-secondary btn-sm quick-info-scroll-btn" onclick="event.stopPropagation(); scrollQuickInfo(-1)" title="向左查看"><i class="bi bi-chevron-left"></i></button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm quick-info-scroll-btn" onclick="event.stopPropagation(); scrollQuickInfo(1)" title="向右查看"><i class="bi bi-chevron-right"></i></button>
+                    {% if has_exercise or has_bp or has_weight or has_med or is_garmin_user %}
+                    <div class="dropdown quick-info-settings" onclick="event.stopPropagation()">
+                        <button type="button" class="btn btn-link btn-sm text-secondary p-1" data-bs-toggle="dropdown" aria-expanded="false" title="显示设置"><i class="bi bi-sliders"></i></button>
+                        <div class="dropdown-menu dropdown-menu-end p-3" onclick="event.stopPropagation()">
+                            <div class="fw-semibold small mb-2">显示子面板</div>
+                            {% if has_exercise %}
+                            <div class="form-check mb-2"><input class="form-check-input quick-info-toggle" type="checkbox" id="quickToggleExercise" data-quick-info-option="exercise" {{ 'checked' if 'exercise' not in quick_info_hidden else '' }}><label class="form-check-label small" for="quickToggleExercise">🏃 运动</label></div>
+                            {% endif %}
+                            {% if has_bp %}
+                            <div class="form-check mb-2"><input class="form-check-input quick-info-toggle" type="checkbox" id="quickToggleBp" data-quick-info-option="blood_pressure" {{ 'checked' if 'blood_pressure' not in quick_info_hidden else '' }}><label class="form-check-label small" for="quickToggleBp">❤️ 血压</label></div>
+                            {% endif %}
+                            {% if has_weight %}
+                            <div class="form-check mb-2"><input class="form-check-input quick-info-toggle" type="checkbox" id="quickToggleWeight" data-quick-info-option="weight" {{ 'checked' if 'weight' not in quick_info_hidden else '' }}><label class="form-check-label small" for="quickToggleWeight">⚖️ 体重</label></div>
+                            {% endif %}
+                            {% if is_garmin_user %}
+                            <div class="form-check mb-2"><input class="form-check-input quick-info-toggle" type="checkbox" id="quickToggleGarmin" data-quick-info-option="garmin" {{ 'checked' if 'garmin' not in quick_info_hidden else '' }}><label class="form-check-label small" for="quickToggleGarmin">⌚ 手表</label></div>
+                            {% endif %}
+                            {% if has_med %}
+                            <div class="form-check mb-2"><input class="form-check-input quick-info-toggle" type="checkbox" id="quickToggleMed" data-quick-info-option="medication" {{ 'checked' if 'medication' not in quick_info_hidden else '' }}><label class="form-check-label small" for="quickToggleMed">🧩 用药</label></div>
+                            {% endif %}
+                            <button type="button" class="btn btn-outline-secondary btn-sm w-100 mt-1" id="quickInfoReset">恢复默认</button>
+                        </div>
+                    </div>
+                    {% endif %}
+                    <i class="bi bi-chevron-down collapse-toggle-icon"></i>
+                </div>
             </div>
-            <div class="collapse {{ 'show' if has_quick_info else '' }}" id="quickInfoCollapse">
-                <div class="row g-2">
+            <div class="collapse {{ 'show' if has_quick_options else '' }}" id="quickInfoCollapse">
+                <div class="row g-2 overview-quick-grid" id="quickInfoGrid">
                 {% if has_exercise %}
                 <!-- 运动 -->
-                <div class="col-12 col-md-3 overview-quick-card">
+                <div class="col-12 col-md-3 overview-quick-card" data-quick-card="exercise" {{ 'hidden' if not show_exercise else '' }}>
                     <div class="p-2 rounded h-100" style="background: var(--bs-light); min-height: 120px;">
                         <div class="d-flex align-items-center gap-1 mb-2">
                             <span style="font-size: 1rem;">🏃</span>
@@ -485,7 +519,7 @@
                 {% endif %}{# end exercise #}
                 {% if has_bp %}
                 <!-- 血压 -->
-                <div class="col-12 col-md-3 overview-quick-card">
+                <div class="col-12 col-md-3 overview-quick-card" data-quick-card="blood_pressure" {{ 'hidden' if not show_bp else '' }}>
                     <div class="p-2 rounded h-100" style="background: var(--bs-light); min-height: 120px;">
                         <div class="d-flex align-items-center gap-1 mb-2">
                             <span style="font-size: 1rem;">❤️</span>
@@ -527,7 +561,7 @@
                 {% endif %}{# end blood_pressure #}
                 {% if has_weight %}
                 <!-- 体重 -->
-                <div class="col-12 col-md-3 overview-quick-card">
+                <div class="col-12 col-md-3 overview-quick-card" data-quick-card="weight" {{ 'hidden' if not show_weight else '' }}>
                     <div class="p-2 rounded h-100" style="background: var(--bs-light); min-height: 120px;">
                         <div class="d-flex align-items-center gap-1 mb-2">
                             <span style="font-size: 1rem;">⚖️</span>
@@ -558,9 +592,9 @@
                     </div>
                 </div>
                 {% endif %}{# end weight #}
-                {% if has_garmin_card %}
-                <!-- 手表（Garmin 生理指标，最新同步的一天） -->
-                <div class="col-12 col-md-3 overview-quick-card">
+                {% if has_garmin_data %}
+                <!-- 手表（Garmin 生理指标，最新有数据的一天） -->
+                <div class="col-12 col-md-3 overview-quick-card" data-quick-card="garmin" {{ 'hidden' if not show_garmin else '' }}>
                     <div class="p-2 rounded h-100" style="background: var(--bs-light); min-height: 120px;">
                         <div class="d-flex align-items-center gap-1 mb-2">
                             <span style="font-size: 1rem;">⌚</span>
@@ -571,22 +605,22 @@
                             {% if stats.today_garmin.sleep_hours %}
                             <div>😴 昨晚睡眠 {{ stats.today_garmin.sleep_hours }} 小时{% if stats.today_garmin.deep_sleep_minutes %}（深睡 {{ (stats.today_garmin.deep_sleep_minutes / 60)|round(1) }} 小时）{% endif %}</div>
                             {% endif %}
-                            {% if stats.today_garmin.sleep_score %}
+                            {% if stats.today_garmin.sleep_score is not none %}
                             <div>⭐ 睡眠分 {{ stats.today_garmin.sleep_score }}</div>
                             {% endif %}
-                            {% if stats.today_garmin.resting_hr %}
+                            {% if stats.today_garmin.resting_hr is not none %}
                             <div>💓 静息心率 {{ stats.today_garmin.resting_hr }}bpm</div>
                             {% endif %}
-                            {% if stats.today_garmin.hrv %}
+                            {% if stats.today_garmin.hrv is not none %}
                             <div>📈 HRV {{ stats.today_garmin.hrv }}ms</div>
                             {% endif %}
-                            {% if stats.today_garmin.stress_avg %}
+                            {% if stats.today_garmin.stress_avg is not none %}
                             <div>😰 压力 {{ stats.today_garmin.stress_avg }}</div>
                             {% endif %}
-                            {% if stats.today_garmin.body_battery_high %}
+                            {% if stats.today_garmin.body_battery_high is not none %}
                             <div>🔋 身体电量 {{ stats.today_garmin.body_battery_high }}</div>
                             {% endif %}
-                            {% if stats.today_garmin.spo2_avg %}
+                            {% if stats.today_garmin.spo2_avg is not none %}
                             <div>🫁 血氧 {{ stats.today_garmin.spo2_avg }}%</div>
                             {% endif %}
                         </div>
@@ -595,7 +629,7 @@
                 {% endif %}{# end garmin #}
                 {% if has_med %}
                 <!-- 用药 -->
-                <div class="col-12 col-md-3 overview-quick-card">
+                <div class="col-12 col-md-3 overview-quick-card" data-quick-card="medication" {{ 'hidden' if not show_med else '' }}>
                     <div class="p-2 rounded h-100" style="background: var(--bs-light); min-height: 120px;">
                         <div class="d-flex align-items-center gap-1 mb-2">
                             <span style="font-size: 1rem;">🧩</span>
@@ -738,11 +772,9 @@
                     </div>
                 </div>
                 {% endif %}{# end medication #}
-                {% if not has_quick_info %}
-                <div class="col-12 text-center text-muted py-3 empty-quick-info">
-                    今日暂无运动、血压、体重或用药记录
+                <div class="col-12 text-center text-muted py-3 empty-quick-info" id="quickInfoEmpty" {{ 'hidden' if has_quick_info else '' }}>
+                    {% if has_quick_options %}所有子面板均已隐藏，可在「显示设置」中恢复{% else %}今日暂无可展示的记录{% endif %}
                 </div>
-                {% endif %}
             </div>
             </div>
         </div>
@@ -2726,6 +2758,7 @@ window.__BOOT__ = {
     glucoseSlots: {{ glucose_slots|tojson }},
     glucoseSlotDefaults: {{ glucose_slot_defaults|tojson }},
     cgmEnabled: {{ cgm_enabled|tojson }},
+    quickInfoHidden: {{ quick_info_hidden|tojson }},
     todayExercises: {{ stats.today_exercises|tojson }},
     todayBps: {{ stats.today_bps|tojson }},
     todayWeights: {{ stats.today_weights|tojson }},

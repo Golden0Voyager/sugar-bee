@@ -62,7 +62,8 @@ def um(module_db_path, monkeypatch):
         persona TEXT,
         garmin_sync_days INTEGER DEFAULT 30,
         glucose_slots TEXT,
-        cgm_enabled INTEGER DEFAULT 0
+        cgm_enabled INTEGER DEFAULT 0,
+        quick_info_hidden TEXT
     )''')
     c.execute('''CREATE TABLE IF NOT EXISTS user_auth_providers (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

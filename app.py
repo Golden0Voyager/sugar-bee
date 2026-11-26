@@ -309,6 +309,8 @@ def index():
 
         # 3.1 应用品牌个性化（应用名/图标/标语/使用场景），未自定义时回落默认品牌
         brand = branding.resolve_branding(user)
+        from utils.quick_info import normalize_hidden_cards
+        quick_info_hidden = normalize_hidden_cards((user or {}).get('quick_info_hidden'))
 
         # 4. 是否已绑定 Garmin（控制运动卡片上的"同步 Garmin"按钮显示）
         from services.garmin_service import get_latest_metrics_badge, get_latest_metrics_full, has_garmin_binding
@@ -340,7 +342,8 @@ def index():
                                slot_predictions=slot_predictions,
                                glucose_slots=user_slots,
                                glucose_slot_defaults=glucose_slots.default_slots(),
-                               cgm_enabled=cgm_enabled)
+                               cgm_enabled=cgm_enabled,
+                               quick_info_hidden=quick_info_hidden)
     except Exception as e:
         traceback.print_exc()
         return f"Error loading index: {e}", 500

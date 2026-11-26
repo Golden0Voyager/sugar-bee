@@ -45,6 +45,7 @@ def _make_um():
             garmin_sync_days INTEGER DEFAULT 30,
             glucose_slots TEXT,
             cgm_enabled INTEGER DEFAULT 0,
+            quick_info_hidden TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );

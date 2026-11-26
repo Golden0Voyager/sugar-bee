@@ -2,6 +2,7 @@ import contextlib
 import json
 import re
 import traceback
+from datetime import date as _date
 from datetime import timedelta
 
 import settings
@@ -24,6 +25,65 @@ def _short_time(ts):
     """'2024-06-01 07:15:00' → '06-01 07:15'，喂给 AI 看得懂的最短时刻。"""
     s = str(ts or '')
     return s[5:16] if len(s) >= 16 else s
+
+
+def _expected_doses_for_plan(plan, today, days):
+    """按方案开始/结束日期与频率计算窗口内应服次数，口径对齐首页用药卡。"""
+    if days <= 0:
+        return 0
+    try:
+        times_per_day = max(0, int(plan[4] or 1))
+    except (TypeError, ValueError):
+        times_per_day = 1
+    if not times_per_day:
+        return 0
+
+    frequency = (plan[9] if len(plan) > 9 else None) or 'daily'
+    frequency_detail = (plan[10] if len(plan) > 10 else None) or ''
+    window_start = today - timedelta(days=days - 1)
+
+    def parse_day(raw, fallback):
+        try:
+            return _date.fromisoformat(str(raw)[:10]) if raw else fallback
+        except (TypeError, ValueError):
+            return fallback
+
+    plan_start = parse_day(plan[7], window_start)
+    plan_end = parse_day(plan[11] if len(plan) > 11 else None, today)
+    start = max(window_start, plan_start)
+    end = min(today, plan_end)
+    if start > end:
+        return 0
+
+    try:
+        every_n = max(1, int(frequency_detail)) if frequency_detail else 1
+    except (TypeError, ValueError):
+        every_n = 1
+    try:
+        month_days = {int(d.strip()) for d in frequency_detail.split(',') if d.strip()}
+    except (TypeError, ValueError):
+        month_days = {1}
+
+    scheduled_days = 0
+    for offset in range((end - start).days + 1):
+        day = start + timedelta(days=offset)
+        elapsed = (day - plan_start).days
+        if frequency == 'every_n_days':
+            include = elapsed % every_n == 0
+        elif frequency == 'weekdays':
+            include = day.weekday() < 5
+        elif frequency == 'weekly':
+            include = day.strftime('%A') == (frequency_detail or 'Monday')
+        elif frequency == 'biweekly' and frequency_detail:
+            include = (day.strftime('%A') == frequency_detail
+                       and (elapsed // 7) % 2 == 0)
+        elif frequency == 'monthly':
+            include = day.day in (month_days or {1})
+        else:
+            # daily 及历史未知频率，与首页一样按每天处理
+            include = True
+        scheduled_days += int(include)
+    return scheduled_days * times_per_day
 
 
 def _extract_health_score(text):
@@ -151,7 +211,7 @@ def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
         # 5. 用药方案
         c.execute("""
             SELECT medication_name, dosage, dose_quantity, dose_unit, times_per_day, timing_notes,
-                   category, start_date, med_type
+                   category, start_date, med_type, frequency, frequency_detail, end_date
             FROM medication_plans
             WHERE user_id = ? AND is_active = 1
         """, (user_id,))
@@ -167,12 +227,15 @@ def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
         """, (user_id,))
         temp_med_records = c.fetchall()  # noqa: F841
 
-        # 5c. 服药依从性
+        # 5c. 服药依从性：只统计仍纳入分母的当前方案，避免停药记录抬高依从率
         c.execute(f"""
             SELECT ml.plan_id, mp.medication_name, COUNT(*) as taken_count
             FROM medication_logs ml
             JOIN medication_plans mp ON ml.plan_id = mp.id
             WHERE ml.user_id = ? AND ml.log_date > {interval_sql(days)} AND ml.taken = 1
+            AND mp.is_active = 1
+            AND (mp.start_date IS NULL OR ml.log_date >= mp.start_date)
+            AND (mp.end_date IS NULL OR ml.log_date <= mp.end_date)
             GROUP BY ml.plan_id, mp.medication_name
         """, (user_id,))
         adherence_records = c.fetchall()  # noqa: F841
@@ -296,15 +359,28 @@ def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
         # 饮食
         diet_bullets = []
         if diet_records:
-            cal_vals = [r[0] for r in diet_records if r[0]]
-            carb_vals = [r[1] for r in diet_records if r[1]]
             gi_vals = [r[2] for r in diet_records if r[2]]
-            days_with_diet = len({str(r[6] or '')[:10] for r in diet_records})
+            # 日均必须先把同一天的多餐相加，再按有记录的天数平均。
+            # 直接除以记录条数会把「日均」算成「平均每餐」，严重低估摄入。
+            daily_diet = {}
+            for r in diet_records:
+                day_key = str(r[6] or '')[:10]
+                if not day_key:
+                    continue
+                day = daily_diet.setdefault(day_key, {'calories': 0.0, 'carbs': 0.0, 'has_carbs': False})
+                if r[0]:
+                    day['calories'] += float(r[0])
+                if r[1]:
+                    day['carbs'] += float(r[1])
+                    day['has_carbs'] = True
+            days_with_diet = len(daily_diet)
+            daily_calories = [d['calories'] for d in daily_diet.values() if d['calories']]
+            daily_carbs = [d['carbs'] for d in daily_diet.values() if d['has_carbs']]
             line = f"- 记录 {days_with_diet} 天"
-            if cal_vals:
-                line += f"，日均摄入 {sum(cal_vals)/len(cal_vals):.0f} kcal"
-            if carb_vals:
-                line += f"，日均碳水 {sum(carb_vals)/len(carb_vals):.1f} g"
+            if daily_calories:
+                line += f"，日均摄入 {sum(daily_calories)/len(daily_calories):.0f} kcal"
+            if daily_carbs:
+                line += f"，日均碳水 {sum(daily_carbs)/len(daily_carbs):.1f} g"
             diet_bullets.append(line)
             if gi_vals:
                 diet_bullets.append(f"- GI 范围 {min(gi_vals):.0f}-{max(gi_vals):.0f}")
@@ -334,7 +410,7 @@ def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
         # 用药：卡片只存计数+依从率；完整清单只在喂给 AI 的摘要里
         med_lines = []
         for m in medications:
-            name, dosage, dose_qty, dose_unit, times, timing, cat, start, mtype = m
+            name, dosage, dose_qty, dose_unit, times, timing, cat, start, mtype = m[:9]
             line = f"{name}"
             if dosage:
                 line += f" {dosage}"
@@ -349,7 +425,7 @@ def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
         adherence_summary = ""
         adherence_expected = adherence_taken = 0
         if adherence_records and medications:
-            adherence_expected = sum((m[4] or 1) * days for m in medications)
+            adherence_expected = sum(_expected_doses_for_plan(m, now.date(), days) for m in medications)
             adherence_taken = sum(r[2] for r in adherence_records)
             if adherence_expected:
                 rate = min(100, int(adherence_taken / adherence_expected * 100))

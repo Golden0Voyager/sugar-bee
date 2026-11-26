@@ -148,6 +148,63 @@
             font-size: 1.05rem;
             font-weight: 600;
         }
+        .quick-info-scroll-btn { display: none; }
+        .quick-info-settings .dropdown-menu { min-width: 180px; }
+        .quick-info-settings .form-check { margin-bottom: 0; }
+        .quick-info-settings .form-check-label { cursor: pointer; }
+
+        /* 宽屏五卡等宽；不足五张时自动均分，不留固定空列。 */
+        @media (min-width: 1200px) {
+            .overview-quick-grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+                align-items: start;
+                gap: 8px;
+                width: 100%;
+                margin-left: 0;
+                margin-right: 0;
+            }
+            .overview-quick-grid > .overview-quick-card {
+                width: 100%;
+                max-width: none;
+                min-width: 0;
+                padding: 0;
+            }
+            .overview-quick-grid > .empty-quick-info {
+                grid-column: 1 / -1;
+            }
+        }
+
+        /* 中等宽度保留卡片可读宽度，露出下一张并允许左右滑动。 */
+        @media (min-width: 768px) and (max-width: 1199.98px) {
+            .overview-quick-grid {
+                flex-wrap: nowrap;
+                overflow-x: auto;
+                scroll-snap-type: x proximity;
+                -webkit-overflow-scrolling: touch;
+                width: 100%;
+                margin-left: 0;
+                margin-right: 0;
+                column-gap: 8px;
+                padding-bottom: 8px;
+                scrollbar-width: thin;
+            }
+            .overview-quick-grid > .overview-quick-card {
+                flex: 0 0 260px;
+                width: 260px;
+                max-width: none;
+                min-width: 0;
+                padding: 0;
+                scroll-snap-align: start;
+            }
+            .quick-info-scroll-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                min-width: 32px;
+                min-height: 32px;
+            }
+        }
 
         /* Glucose Slot Styling - 今日概览血糖槽位 */
         .glucose-slot {

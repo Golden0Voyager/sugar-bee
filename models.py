@@ -191,6 +191,7 @@ class UserProfile(Base):
     target_weight = Column(Float)
     birth_month = Column(Integer)
     birth_day = Column(Integer)
+    quick_info_hidden = Column(Text)
 
 
 class ChatMessage(Base):

@@ -140,6 +140,23 @@ def update_user_modules():
         traceback.print_exc()
         return api_error(str(e), status_code=500)
 
+@bp_user.route('/api/user/quick-info', methods=['GET', 'POST'])
+@login_required
+def user_quick_info_visibility():
+    """读取或保存「今日记录」子面板显示偏好；只影响展示，不删除记录。"""
+    from utils.quick_info import normalize_hidden_cards, validate_hidden_cards
+    user_id = user_manager.get_current_user_id()
+    if request.method == 'GET':
+        user = user_manager.get_user(user_id) or {}
+        return api_success(data={'hidden_cards': normalize_hidden_cards(user.get('quick_info_hidden'))})
+    try:
+        hidden = validate_hidden_cards((request.json or {}).get('hidden_cards'))
+    except ValueError as e:
+        return api_error(str(e), status_code=400, error_type='validation_error')
+    user_manager.update_user_profile_partial(user_id, {'quick_info_hidden': hidden})
+    return api_success(data={'hidden_cards': hidden}, message='显示设置已保存')
+
+
 @bp_user.route('/api/user/slots', methods=['GET'])
 @login_required
 def get_user_slots():
