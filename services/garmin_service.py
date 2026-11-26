@@ -420,6 +420,34 @@ def get_latest_metrics_badge(user_id):
     return " · ".join(parts) or None
 
 
+def get_latest_metrics_full(user_id):
+    """首页「今日记录」手表卡数据：最新已同步一天的完整生理指标。
+
+    返回 dict（date + 各指标 + sleep_hours）或 None（没同步过）。
+    只读一条，不发网络请求；睡眠行（date=D）是 D 晚到 D+1 早的完整一晚。
+    """
+    conn = get_raw_conn()
+    try:
+        c = conn.cursor()
+        c.execute(
+            "SELECT date, resting_hr, hrv, sleep_minutes, deep_sleep_minutes,"
+            " light_sleep_minutes, rem_sleep_minutes, awake_minutes, sleep_score,"
+            " stress_avg, body_battery_high, body_battery_low, spo2_avg"
+            " FROM garmin_daily_metrics WHERE user_id = ? ORDER BY date DESC LIMIT 1",
+            (user_id,))
+        row = c.fetchone()
+    finally:
+        put_raw_conn(conn)
+    if not row:
+        return None
+    keys = ('date', 'resting_hr', 'hrv', 'sleep_minutes', 'deep_sleep_minutes',
+            'light_sleep_minutes', 'rem_sleep_minutes', 'awake_minutes', 'sleep_score',
+            'stress_avg', 'body_battery_high', 'body_battery_low', 'spo2_avg')
+    data = dict(zip(keys, row))
+    data['sleep_hours'] = round(data['sleep_minutes'] / 60, 1) if data['sleep_minutes'] else None
+    return data
+
+
 def sync_all_bindings(days=None):
     """遍历所有绑定用户逐个同步，单个失败不影响其他人。返回 {user_id: 结果}。
 

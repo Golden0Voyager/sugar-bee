@@ -459,3 +459,55 @@ class TestLatestAnalysisBadgeRoute:
         assert resp.status_code == 200
         data = resp.get_json()
         assert data['garmin_badge'] is None
+
+
+# ============================================================
+# 首页「今日记录」手表卡
+# ============================================================
+
+class TestTodayGarminCard:
+    def test_full_metrics_helper(self):
+        from services.garmin_service import get_latest_metrics_full
+        conn = make_conn()
+        conn.execute(
+            "INSERT INTO garmin_daily_metrics (user_id, date, resting_hr, hrv, sleep_minutes,"
+            " deep_sleep_minutes, sleep_score, stress_avg, body_battery_high, spo2_avg)"
+            " VALUES (1, '2026-11-25', 56, 25, 395, 116, 74, 40, 60, NULL)")
+        with patch('services.garmin_service.get_raw_conn', return_value=conn), \
+             patch('services.garmin_service.put_raw_conn'):
+            data = get_latest_metrics_full(1)
+        conn.close()
+        assert data['date'] == '2026-11-25'
+        assert data['sleep_hours'] == 6.6
+        assert data['resting_hr'] == 56 and data['hrv'] == 25
+        assert data['spo2_avg'] is None  # 没记血氧 → 卡片隐藏该行
+
+    def test_full_metrics_none_when_no_rows(self):
+        from services.garmin_service import get_latest_metrics_full
+        conn = make_conn()
+        with patch('services.garmin_service.get_raw_conn', return_value=conn), \
+             patch('services.garmin_service.put_raw_conn'):
+            assert get_latest_metrics_full(1) is None
+        conn.close()
+
+    def test_home_shows_watch_card_with_data(self, client_authenticated, isolate_db):
+        """有 Garmin 数据 → 「今日记录」里出现手表卡，且位于用药卡之前。"""
+        import sqlite3 as _sq
+
+        from core.config import get_db_name
+        conn = _sq.connect(get_db_name())
+        uid = conn.execute("SELECT id FROM app_users WHERE username = '_test'").fetchone()[0]
+        conn.execute(
+            "INSERT INTO garmin_daily_metrics (user_id, date, resting_hr, hrv, sleep_minutes,"
+            " deep_sleep_minutes, sleep_score, stress_avg, body_battery_high)"
+            " VALUES (?,?,?,?,?,?,?,?,?)", (uid, '2026-11-25', 56, 25, 395, 116, 74, 40, 60))
+        conn.commit()
+        conn.close()
+        html = client_authenticated.get('/').get_data(as_text=True)
+        assert '昨晚睡眠' in html and '静息心率' in html and '身体电量' in html
+        assert html.index('手表') < html.index('用药'), '手表卡应在用药卡之前'
+
+    def test_home_hides_watch_card_without_data(self, client_authenticated, isolate_db):
+        """没同步过数据 → 完全没有手表卡。"""
+        html = client_authenticated.get('/').get_data(as_text=True)
+        assert '昨晚睡眠' not in html
