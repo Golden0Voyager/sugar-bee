@@ -407,6 +407,62 @@ class TestIndexAndDayOverview:
         assert overview[0]['value'] == 5.6 and overview[0]['status'] == 'measured'
         assert overview[1]['value'] is None and overview[1]['status'] == 'pending'
 
+    def test_day_overview_includes_target_range(self, client_authenticated, isolate_db):
+        """实测槽位带 target 区间：结论行「偏高」提示用它算差值（用户拍板：比目标上限）。"""
+        from core.config import DB_NAME
+        from utils.timezone import today_str as app_today_str
+        with client_authenticated.session_transaction() as sess:
+            uid = sess['current_user_id']
+        conn = sqlite3.connect(DB_NAME)
+        conn.execute(
+            "INSERT INTO records (user_id, value, unit, type, notes, timestamp, is_predicted) "
+            "VALUES (?, 7.1, 'mmol/L', '空腹', '', ?, 0)", (uid, f"{app_today_str()} 07:15:00"))
+        conn.commit()
+        conn.close()
+
+        res = client_authenticated.get('/api/day_overview')
+        assert res.status_code == 200
+        slot = res.get_json()['overview'][0]
+        assert slot['key'] == 'fasting' and slot['value'] == 7.1
+        assert slot['status'] == 'measured' and slot['compliance'] == 'high'
+        assert slot['target']['min'] == 4.4 and slot['target']['max'] == 7.0
+
+    def test_today_overview_includes_target_range(self, client_authenticated, isolate_db):
+        """首屏 __BOOT__ 路径（get_dashboard_stats 的 today_overview）同样带 target。"""
+        from core.config import DB_NAME
+        from utils.timezone import today_str as app_today_str
+        with client_authenticated.session_transaction() as sess:
+            uid = sess['current_user_id']
+        conn = sqlite3.connect(DB_NAME)
+        conn.execute(
+            "INSERT INTO records (user_id, value, unit, type, notes, timestamp, is_predicted) "
+            "VALUES (?, 7.1, 'mmol/L', '空腹', '', ?, 0)", (uid, f"{app_today_str()} 07:15:00"))
+        conn.commit()
+        conn.close()
+
+        from app import app
+        from services.dashboard_service import get_dashboard_stats
+        from utils.db import get_db
+        with app.app_context():
+            stats = get_dashboard_stats(get_db(), uid)
+        slot = next(s for s in stats['today_overview'] if s['key'] == 'fasting')
+        assert slot['status'] == 'measured' and slot['value'] == 7.1
+        assert slot['compliance'] == 'high'
+        assert slot['target']['min'] == 4.4 and slot['target']['max'] == 7.0
+
+    def test_deviation_hint_render_paths_in_sync(self):
+        """JS 结论行的差值提示与两个后端槽位构建器都要有 target（双路同步守卫）。"""
+        with open('static/js/app.js', encoding='utf-8') as f:
+            js = f.read()
+        assert '比目标上限' in js and '比目标下限' in js
+        assert 'last.target' in js
+        with open('routes/api_dashboard.py', encoding='utf-8') as f:
+            api = f.read()
+        with open('services/dashboard_service.py', encoding='utf-8') as f:
+            svc = f.read()
+        assert "slot_data['target'] = result['target']" in api
+        assert "slot_data['target'] = result['target']" in svc
+
     def test_prediction_status_only_lists_predicted_slots(self, client_authenticated, isolate_db):
         client_authenticated.post('/api/user/slots', json={'slots': _custom_payload()})
         res = client_authenticated.get('/prediction_status')

@@ -301,6 +301,7 @@ def api_day_overview():
                 slot_data['cgm'] = True
                 result = settings.check_glucose_compliance(cgm_match['value'], glucose_slots.cgm_compliance_type(slot))
                 slot_data['compliance'] = result['level']
+                slot_data['target'] = result['target']
                 measured_count += 1
             elif chosen:
                 slot_data['value'] = chosen['value']
@@ -308,6 +309,7 @@ def api_day_overview():
                 slot_data['measured_at'] = (chosen['timestamp'] or '')[11:16]
                 result = settings.check_glucose_compliance(chosen['value'], chosen['type'])
                 slot_data['compliance'] = result['level']
+                slot_data['target'] = result['target']
                 if slot_data['status'] == 'measured':
                     measured_count += 1
                 else:

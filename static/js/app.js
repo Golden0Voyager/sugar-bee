@@ -723,8 +723,25 @@
                     : last.compliance === 'low'
                         ? '<span class="text-danger fw-bold">偏低 ⚠️</span>'
                         : '<span class="text-warning fw-bold">在目标范围内</span>';
+            // 友善差值：超标/偏低时补一句离目标上限/下限差多少（口径与达标判定一致，老人一看就知道超了多少）
+            let devHint = '';
+            const t = last.target;
+            if (t && typeof t.max === 'number' && typeof t.min === 'number') {
+                const fmt = x => (Math.round(x * 10) / 10).toFixed(1);
+                if (last.compliance === 'high') {
+                    const diff = Math.round((last.value - t.max) * 10) / 10;
+                    devHint = diff >= 0.05
+                        ? ` · 比目标上限 ${fmt(t.max)} 高 ${fmt(diff)}`
+                        : ` · 正好在目标上限（${fmt(t.max)}）`;
+                } else if (last.compliance === 'low') {
+                    const diff = Math.round((t.min - last.value) * 10) / 10;
+                    devHint = diff >= 0.05
+                        ? ` · 比目标下限 ${fmt(t.min)} 低 ${fmt(diff)}`
+                        : ` · 正好在目标下限（${fmt(t.min)}）`;
+                }
+            }
             const when = last.measured_at ? `（${last.measured_at} 测）` : '';
-            cHtml = `🩸 最近一次实测：<strong>${escapeHtml(last.name)} ${last.value.toFixed(1)}</strong> mmol/L ${when} ${verdict}`;
+            cHtml = `🩸 最近一次实测：<strong>${escapeHtml(last.name)} ${last.value.toFixed(1)}</strong> mmol/L ${when} ${verdict}${devHint}`;
         } else if (slots.some(s => s.status === 'predicted')) {
             cHtml = '✦ 已生成今天的 AI 预测；实测后会自动比对并更新';
         } else {

@@ -298,18 +298,21 @@ def get_dashboard_stats(db, user_id, slots=None):
             slot_data['cgm'] = True
             result = settings.check_glucose_compliance(cgm_match['value'], glucose_slots.cgm_compliance_type(slot))
             slot_data['compliance'] = result['level']
+            slot_data['target'] = result['target']
         elif measured_match:
             slot_data['value'] = measured_match['value']
             slot_data['status'] = 'measured'
             slot_data['measured_at'] = (measured_match['timestamp'] or '')[11:16]
             result = settings.check_glucose_compliance(measured_match['value'], measured_match['type'])
             slot_data['compliance'] = result['level']
+            slot_data['target'] = result['target']
         elif predicted_match:
             slot_data['value'] = predicted_match['value']
             slot_data['is_predicted'] = True
             slot_data['status'] = 'predicted'
             result = settings.check_glucose_compliance(predicted_match['value'], predicted_match['type'])
             slot_data['compliance'] = result['level']
+            slot_data['target'] = result['target']
 
         today_overview.append(slot_data)
 
