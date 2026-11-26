@@ -7269,6 +7269,9 @@
         const bpSummary = analysis.blood_pressure_summary || '';
         const exSummary = analysis.exercise_summary || '';
         const medSummary = analysis.medication_summary || '';
+        // 手表徽章（Garmin 生理指标）：用药只在「未登记用药」空占位时才让位给它
+        const garminBadge = analysis.garmin_badge || '';
+        const showMedBadge = medSummary && !(medSummary === '未登记用药' && garminBadge);
         let recs = analysis.recommendations || [];
         if (typeof recs === 'string') {
             try { recs = JSON.parse(recs); } catch (e) { recs = []; }
@@ -7277,7 +7280,8 @@
         const chipHtml = [
             bpSummary ? chip('bi-heart', bpSummary) : '',
             exSummary ? chip('bi-bicycle', `运动 ${exSummary}`) : '',
-            medSummary ? chip('bi-capsule', medSummary) : ''
+            showMedBadge ? chip('bi-capsule', medSummary) : '',
+            garminBadge ? chip('bi-smartwatch', garminBadge) : ''
         ].join('');
         const recHtml = Array.isArray(recs) && recs.length
             ? `<ol class="mb-0 small" style="padding-left: 1.4rem;">${recs.slice(0, 3).map(r => `<li class="mb-1">${escapeHtml(String(r))}</li>`).join('')}</ol>`

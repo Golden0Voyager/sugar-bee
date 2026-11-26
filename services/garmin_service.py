@@ -393,6 +393,33 @@ def sync_daily_metrics(user_id, days=14, backfill=False):
         put_raw_conn(conn)
 
 
+def get_latest_metrics_badge(user_id):
+    """首页分析卡片的手表徽章：最新已同步一天的「昨晚睡眠 + 静息心率」。
+
+    Garmin 的睡眠行（date=D）是 D 晚入睡、D+1 早起的完整一晚，
+    所以最新一行就是「昨晚」。只读库不发网络请求；
+    没有同步数据或两项都缺时返回 None（徽章隐藏）。
+    """
+    conn = get_raw_conn()
+    try:
+        c = conn.cursor()
+        c.execute(
+            "SELECT date, resting_hr, sleep_minutes FROM garmin_daily_metrics "
+            "WHERE user_id = ? ORDER BY date DESC LIMIT 1", (user_id,))
+        row = c.fetchone()
+    finally:
+        put_raw_conn(conn)
+    if not row:
+        return None
+    _, rhr, sleep_min = row
+    parts = []
+    if sleep_min:
+        parts.append(f"昨晚睡眠 {sleep_min / 60:.1f} 小时")
+    if rhr:
+        parts.append(f"静息心率 {int(rhr)}")
+    return " · ".join(parts) or None
+
+
 def sync_all_bindings(days=None):
     """遍历所有绑定用户逐个同步，单个失败不影响其他人。返回 {user_id: 结果}。
 

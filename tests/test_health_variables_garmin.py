@@ -340,3 +340,122 @@ class TestGarminSection:
         prompt2 = mock_ai.call_args[0][0]
         assert '生理指标（Garmin 手表）' in prompt2
         assert '静息心率：平均 58 次/分' in prompt2
+
+
+# ============================================================
+# 首页分析卡片手表徽章
+# ============================================================
+
+class TestGarminBadge:
+    def _with_conn(self, rows):
+        conn = make_conn()
+        for r in rows:
+            conn.execute(
+                "INSERT INTO garmin_daily_metrics (user_id, date, resting_hr, sleep_minutes)"
+                " VALUES (?,?,?,?)", r)
+        return conn
+
+    def test_badge_with_sleep_and_rhr(self):
+        from services.garmin_service import get_latest_metrics_badge
+        conn = self._with_conn([(1, '2026-11-24', 62, 396)])
+        with patch('services.garmin_service.get_raw_conn', return_value=conn), \
+             patch('services.garmin_service.put_raw_conn'):
+            assert get_latest_metrics_badge(1) == '昨晚睡眠 6.6 小时 · 静息心率 62'
+        conn.close()
+
+    def test_badge_rhr_only(self):
+        from services.garmin_service import get_latest_metrics_badge
+        conn = self._with_conn([(1, '2026-11-24', 58, None)])
+        with patch('services.garmin_service.get_raw_conn', return_value=conn), \
+             patch('services.garmin_service.put_raw_conn'):
+            assert get_latest_metrics_badge(1) == '静息心率 58'
+        conn.close()
+
+    def test_badge_no_rows_returns_none(self):
+        from services.garmin_service import get_latest_metrics_badge
+        conn = make_conn()
+        with patch('services.garmin_service.get_raw_conn', return_value=conn), \
+             patch('services.garmin_service.put_raw_conn'):
+            assert get_latest_metrics_badge(1) is None
+        conn.close()
+
+    def test_badge_all_null_returns_none(self):
+        from services.garmin_service import get_latest_metrics_badge
+        conn = self._with_conn([(1, '2026-11-24', None, None)])
+        with patch('services.garmin_service.get_raw_conn', return_value=conn), \
+             patch('services.garmin_service.put_raw_conn'):
+            assert get_latest_metrics_badge(1) is None
+        conn.close()
+
+    def test_badge_uses_latest_day(self):
+        from services.garmin_service import get_latest_metrics_badge
+        conn = self._with_conn([(1, '2026-11-23', 70, 500), (1, '2026-11-24', 56, 420)])
+        with patch('services.garmin_service.get_raw_conn', return_value=conn), \
+             patch('services.garmin_service.put_raw_conn'):
+            assert get_latest_metrics_badge(1) == '昨晚睡眠 7.0 小时 · 静息心率 56'
+        conn.close()
+
+
+class TestBadgeFrontendSync:
+    """模板与 JS 双渲染路径必须同步：徽章渲染 + 用药空占位让位规则。"""
+
+    def test_both_paths_render_garmin_badge(self):
+        with open('templates/index.html', encoding='utf-8') as f:
+            tpl = f.read()
+        with open('static/js/app.js', encoding='utf-8') as f:
+            js = f.read()
+        # 模板：条件 + 渲染 + 用药让位规则
+        assert tpl.count('latest_analysis.garmin_badge') >= 3
+        assert 'bi-smartwatch' in tpl
+        assert "medication_summary == '未登记用药'" in tpl
+        # JS：同一条规则 + 同一个图标
+        assert 'garmin_badge' in js
+        assert 'bi-smartwatch' in js
+        assert "medSummary === '未登记用药'" in js
+        assert 'showMedBadge' in js
+
+
+class TestLatestAnalysisBadgeRoute:
+    def test_route_attaches_badge(self, client_authenticated, app):
+        import sqlite3 as _sq
+
+        from core.config import get_db_name
+        conn = _sq.connect(get_db_name())
+        try:
+            uid = conn.execute(
+                "SELECT id FROM app_users WHERE username = '_test'").fetchone()[0]
+            conn.execute(
+                "INSERT INTO garmin_daily_metrics (user_id, date, resting_hr, sleep_minutes)"
+                " VALUES (?,?,?,?)", (uid, '2026-11-25', 58, 420))
+            conn.execute(
+                "INSERT INTO health_analyses (analysis_date, health_score, medication_summary,"
+                " full_analysis, is_auto_generated, user_id, days)"
+                " VALUES ('2026-11-26', 80, '在用 3 项', '## 分析\n正常', 0, ?, 7)", (uid,))
+            conn.commit()
+        finally:
+            conn.close()
+        resp = client_authenticated.get('/get_latest_analysis')
+        assert resp.status_code == 200
+        data = resp.get_json()
+        assert data['medication_summary'] == '在用 3 项'
+        assert data['garmin_badge'] == '昨晚睡眠 7.0 小时 · 静息心率 58'
+
+    def test_route_without_garmin_rows_no_badge(self, client_authenticated, app):
+        import sqlite3 as _sq
+
+        from core.config import get_db_name
+        conn = _sq.connect(get_db_name())
+        try:
+            uid = conn.execute(
+                "SELECT id FROM app_users WHERE username = '_test'").fetchone()[0]
+            conn.execute(
+                "INSERT INTO health_analyses (analysis_date, health_score, medication_summary,"
+                " full_analysis, is_auto_generated, user_id, days)"
+                " VALUES ('2026-11-26', 75, '未登记用药', '## 分析\n正常', 0, ?, 7)", (uid,))
+            conn.commit()
+        finally:
+            conn.close()
+        resp = client_authenticated.get('/get_latest_analysis')
+        assert resp.status_code == 200
+        data = resp.get_json()
+        assert data['garmin_badge'] is None

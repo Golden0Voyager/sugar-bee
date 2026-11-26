@@ -69,6 +69,10 @@ def get_latest_analysis():
                     analysis.get('full_analysis') or '', limit=3)
             # 老记录的用药摘要可能是整份用药清单原文，统一压成一行
             analysis['medication_summary'] = compact_med_summary(analysis.get('medication_summary') or '')
+            # 分析卡片的手表徽章（有 Garmin 同步数据才有；失败不影响返回）
+            with contextlib.suppress(Exception):
+                from services.garmin_service import get_latest_metrics_badge
+                analysis['garmin_badge'] = get_latest_metrics_badge(current_user_id)
             return jsonify(analysis)
         return jsonify({"message": "暂无分析记录"}), 404
     except Exception as e:

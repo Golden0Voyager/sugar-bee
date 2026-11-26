@@ -1159,8 +1159,11 @@
                                         {% if stats.latest_analysis.exercise_summary %}
                                         <span class="badge rounded-pill" style="background: rgba(255,255,255,0.16); font-weight: 400; font-size: 0.75rem;"><i class="bi bi-bicycle me-1"></i>运动 {{ stats.latest_analysis.exercise_summary }}</span>
                                         {% endif %}
-                                        {% if stats.latest_analysis.medication_summary %}
+                                        {% if stats.latest_analysis.medication_summary and not (stats.latest_analysis.medication_summary == '未登记用药' and stats.latest_analysis.garmin_badge) %}
                                         <span class="badge rounded-pill" style="background: rgba(255,255,255,0.16); font-weight: 400; font-size: 0.75rem;"><i class="bi bi-capsule me-1"></i>{{ stats.latest_analysis.medication_summary }}</span>
+                                        {% endif %}
+                                        {% if stats.latest_analysis.garmin_badge %}
+                                        <span class="badge rounded-pill" style="background: rgba(255,255,255,0.16); font-weight: 400; font-size: 0.75rem;"><i class="bi bi-smartwatch me-1"></i>{{ stats.latest_analysis.garmin_badge }}</span>
                                         {% endif %}
                                     </div>
                                     {% if stats.latest_analysis.is_stale %}
