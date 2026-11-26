@@ -541,7 +541,7 @@ class TestHealthAnalysis:
         from services.health_service import generate_health_analysis
         mock_ai.return_value = "## 分析\n血糖控制良好。\n综合健康得分: 85"
         mock_c = MagicMock()
-        mock_c.fetchone.side_effect = [None]
+        mock_c.fetchone.side_effect = [None, None]
         # fetchall order: glucose, bp, exercise, diet, medications, temp_med, adherence, weight
         mock_c.fetchall.side_effect = [
             [(6.5, '空腹', '2024-06-01 07:15:00', None, None)],
@@ -585,7 +585,7 @@ class TestHealthAnalysis:
         from services.health_service import generate_health_analysis
         mock_ai.side_effect = Exception("429 Too Many Requests")
         mock_c = MagicMock()
-        mock_c.fetchone.side_effect = [None]
+        mock_c.fetchone.side_effect = [None, None]
         mock_c.fetchall.side_effect = [[], [], [], [], [], [], [], []]
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c
@@ -599,7 +599,7 @@ class TestHealthAnalysis:
         from services.health_service import generate_health_analysis
         mock_ai.side_effect = Exception("quota limit, 30 秒后重试")
         mock_c = MagicMock()
-        mock_c.fetchone.side_effect = [None]
+        mock_c.fetchone.side_effect = [None, None]
         mock_c.fetchall.side_effect = [[], [], [], [], [], [], [], []]
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c
@@ -613,7 +613,7 @@ class TestHealthAnalysis:
         from services.health_service import generate_health_analysis
         mock_ai.side_effect = Exception("rate limit exceeded")
         mock_c = MagicMock()
-        mock_c.fetchone.side_effect = [None]
+        mock_c.fetchone.side_effect = [None, None]
         mock_c.fetchall.side_effect = [[], [], [], [], [], [], [], []]
         mock_db = MagicMock()
         mock_db.cursor.return_value = mock_c

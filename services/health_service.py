@@ -2,6 +2,7 @@ import contextlib
 import json
 import re
 import traceback
+from datetime import timedelta
 
 import settings
 from ai_client import AI_AVAILABLE, call_ai
@@ -355,6 +356,31 @@ def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
                 adherence_summary = f"{rate}%"
                 med_summary += f" · 依从 {rate}%"
 
+        # 临时用药与近期新增处方：真正的「变量」（长期药/补剂是相对稳定的背景）
+        window_start = (now.date() - timedelta(days=days)).isoformat()
+        temp_med_bullets = []
+        temp_med_count = 0
+        for r in (temp_med_records or []):
+            name = (r[0] or '').strip()
+            if not name:
+                continue
+            temp_med_count += 1
+            if temp_med_count <= 12:
+                line = f"- {name}（{_short_time(r[2])}）"
+                notes = (r[1] or '').strip()
+                if notes:
+                    line += f"：{notes[:60]}"
+                temp_med_bullets.append(line)
+        if temp_med_count > 12:
+            temp_med_bullets.append(f"- （另有 {temp_med_count - 12} 次临时用药未逐条列出）")
+        new_plan_bullets = []
+        for m in medications:
+            start = str(m[7] or '')[:10]
+            if start and start >= window_start:
+                new_plan_bullets.append(f"- {m[0]}（{m[1] or ''}），{start} 新增")
+        if temp_med_count:
+            med_summary += f" · 临时用药 {temp_med_count} 次"
+
         # —— 上一周期对比 + 用户背景：一条聚合 SQL，避免多次往返 —— #
         c.execute(f"""
             SELECT
@@ -401,6 +427,54 @@ def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
         else:
             prev_bullets.append(f"- 上一周期（前 {days} 天）没有记录，无法对比趋势")
 
+        # Garmin 生理指标（绑定了手表且已同步才有）：窗口均值 vs 上一窗口均值，一条 SQL
+        garmin_bullets = []
+        prev_start = (now.date() - timedelta(days=days * 2)).isoformat()
+        c.execute("""
+            SELECT
+                AVG(CASE WHEN date > ? THEN resting_hr END),
+                AVG(CASE WHEN date > ? THEN hrv END),
+                AVG(CASE WHEN date > ? THEN sleep_minutes END),
+                AVG(CASE WHEN date > ? THEN stress_avg END),
+                AVG(CASE WHEN date > ? THEN spo2_avg END),
+                SUM(CASE WHEN date > ? AND sleep_minutes IS NOT NULL AND sleep_minutes < 360 THEN 1 ELSE 0 END),
+                COUNT(CASE WHEN date > ? AND sleep_minutes IS NOT NULL THEN 1 END),
+                AVG(CASE WHEN date > ? AND date <= ? THEN resting_hr END),
+                AVG(CASE WHEN date > ? AND date <= ? THEN hrv END),
+                AVG(CASE WHEN date > ? AND date <= ? THEN sleep_minutes END)
+            FROM garmin_daily_metrics WHERE user_id = ?
+        """, (window_start, window_start, window_start, window_start, window_start,
+              window_start, window_start,
+              prev_start, window_start, prev_start, window_start, prev_start, window_start,
+              user_id))
+        gm = c.fetchone() or (None,) * 10
+        if any(v is not None for v in gm[:5]):
+            cur_rhr, cur_hrv, cur_sleep, cur_stress, cur_spo2 = gm[0], gm[1], gm[2], gm[3], gm[4]
+            short_nights, sleep_nights = gm[5] or 0, gm[6] or 0
+            prev_rhr, prev_hrv, prev_sleep = gm[7], gm[8], gm[9]
+            if cur_rhr is not None:
+                line = f"- 静息心率：平均 {cur_rhr:.0f} 次/分"
+                if prev_rhr is not None:
+                    line += f"（上一周期 {prev_rhr:.0f}）"
+                garmin_bullets.append(line)
+            if cur_hrv is not None:
+                line = f"- HRV（心率变异度）：平均 {cur_hrv:.0f} ms"
+                if prev_hrv is not None:
+                    trend = '上升' if cur_hrv > prev_hrv else ('下降' if cur_hrv < prev_hrv else '持平')
+                    line += f"（上一周期 {prev_hrv:.0f}，{trend}）"
+                garmin_bullets.append(line)
+            if cur_sleep is not None:
+                line = f"- 睡眠：平均 {cur_sleep / 60:.1f} 小时/晚"
+                if sleep_nights:
+                    line += f"，其中不足 6 小时的有 {int(short_nights)} 晚（共 {int(sleep_nights)} 晚）"
+                if prev_sleep is not None:
+                    line += f"（上一周期 {prev_sleep / 60:.1f} 小时/晚）"
+                garmin_bullets.append(line)
+            if cur_stress is not None:
+                garmin_bullets.append(f"- 压力（手表估测）：日均值 {cur_stress:.0f}")
+            if cur_spo2 is not None:
+                garmin_bullets.append(f"- 血氧：平均 {cur_spo2:.0f}%")
+
         # AI 提示词：喂真实统计结果，要求固定骨架，禁止编造
         # TODO: 睡眠数据目前未在数据库中存储，未来可新增 sleep_records 表或 records 睡眠列后接入
         glucose_on = settings.is_glucose_module_enabled(user_id)
@@ -418,12 +492,16 @@ def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
                 *diet_bullets,
                 "## 5. 体重",
                 *weight_bullets,
-                "## 6. 用药",
+                "## 6. 用药（长期基线，相对稳定）",
                 *(["- " + med for med in med_lines] or ["- 未登记任何用药"]),
                 *([adherence_line] if adherence_line else []),
+                "## 6b. 临时用药与近期新增（重点关注的变量）",
+                *((temp_med_bullets + new_plan_bullets) or ["- 窗口内没有临时用药，也没有新加的处方"]),
                 "## 7. 与上一周期对比",
                 *prev_bullets,
-                "## 8. 用户",
+                "## 8. 生理指标（Garmin 手表）",
+                *(garmin_bullets or ["- 未绑定 Garmin 或无同步数据"]),
+                "## 9. 用户",
                 *( ["- " + " · ".join(user_bullets)] if user_bullets else ["- 性别年龄未知"] ),
             ])
         else:
@@ -440,9 +518,15 @@ def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
                 available_sections.append(("体重", weight_bullets))
             if medications or adherence_records:
                 med_sec = ["- " + med for med in med_lines] + ([adherence_line] if adherence_line else [])
+                variable_sec = temp_med_bullets + new_plan_bullets
+                if variable_sec:
+                    med_sec.append("临时用药与近期新增（重点）：")
+                    med_sec.extend(variable_sec)
                 available_sections.append(("用药", med_sec or [med_summary]))
             if any(v for v in (prev_glucose_count, prev_bp_count, prev_exercise_count, prev_diet_count)):
                 available_sections.append(("与上一周期对比", prev_bullets))
+            if garmin_bullets:
+                available_sections.append(("生理指标（Garmin 手表）", garmin_bullets))
             numbered = []
             for i, (name, bullets) in enumerate(available_sections, start=1):
                 numbered.append(f"## {i}. {name}")
@@ -452,6 +536,7 @@ def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
         prompt = f"""{role}下面是系统从用户本人记录里统计好的真实数据摘要（近 {days} 天）。写报告时严格遵守：
 - 只依据这些数据下结论；没给出的信息不要编造；数据量很少时明确说「记录少，仅供参考」
 - 不要写「我仔细审阅了您的全部记录」这类与事实不符的话——你只看到了下面这份摘要
+- 长期用药只是背景；「临时用药与近期新增」才是要重点评估的变化——逐条看相互作用和是否需要复诊
 - 说人话：面向老年人，短句，不堆专业术语
 
 {data_sections}
