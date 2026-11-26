@@ -1137,25 +1137,38 @@
                 <div class="card" style="background: linear-gradient(135deg, #6366F1 0%, #4F46E5 100%); color: white;">
                     <div class="card-body">
                         <!-- 标题栏（始终可见） -->
-                        <div class="d-flex justify-content-between align-items-center">
-                            <div class="d-flex align-items-center gap-2">
-                                <div class="text-center" style="min-width: 56px;">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div class="d-flex align-items-start gap-2 flex-grow-1" style="min-width: 0;">
+                                <div class="text-center flex-shrink-0" style="min-width: 56px;">
                                     <div class="fs-1 fw-bold lh-1">{{ stats.latest_analysis.health_score if stats.latest_analysis.health_score is not none else '—' }}</div>
-                                    <small style="opacity: 0.8; font-size: 0.8rem;">{{ stats.latest_analysis.score_label }}</small>
+                                    <small style="opacity: 0.85; font-size: 0.72rem;">{{ stats.latest_analysis.score_label }}</small>
                                 </div>
-                                <div class="ms-1">
-                                    <div class="d-flex align-items-center gap-2">
+                                <div class="flex-grow-1" style="min-width: 0;">
+                                    <div class="d-flex align-items-center flex-wrap gap-2">
                                         <h6 class="mb-0">综合健康分析</h6>
-                                        <span class="badge rounded-pill" style="background: rgba(255,255,255,0.2); font-size: 0.8125rem;">{{ stats.latest_analysis.days_label }}</span>
+                                        <span class="badge rounded-pill" style="background: rgba(255,255,255,0.2); font-size: 0.72rem;">{{ stats.latest_analysis.days_label }}</span>
                                     </div>
-                                    <small style="opacity: 0.75; font-size: 0.8125rem;">{{ stats.latest_analysis.analysis_date }} 生成</small>
-                                    {% if stats.latest_analysis.is_stale %}
-                                    <small class="d-block mt-1" style="opacity: 0.92; font-size: 0.8125rem;"><i class="bi bi-clock-history me-1"></i>最近没有新数据，这是基于当时记录的分析</small>
+                                    <small class="d-block" style="opacity: 0.7; font-size: 0.72rem;">{{ stats.latest_analysis.analysis_date }} 生成</small>
+                                    {% if stats.latest_analysis.glucose_summary %}
+                                    <div class="small mt-1" style="opacity: 0.95;"><i class="bi bi-droplet me-1"></i>血糖 {{ stats.latest_analysis.glucose_summary }}</div>
                                     {% endif %}
-                                    <div class="small mt-1" style="opacity: 0.95; line-height: 1.4;">{{ stats.latest_analysis.glucose_summary }}</div>
+                                    <div class="d-flex flex-wrap gap-1 mt-2">
+                                        {% if stats.latest_analysis.blood_pressure_summary %}
+                                        <span class="badge rounded-pill" style="background: rgba(255,255,255,0.16); font-weight: 400; font-size: 0.75rem;"><i class="bi bi-heart me-1"></i>{{ stats.latest_analysis.blood_pressure_summary }}</span>
+                                        {% endif %}
+                                        {% if stats.latest_analysis.exercise_summary %}
+                                        <span class="badge rounded-pill" style="background: rgba(255,255,255,0.16); font-weight: 400; font-size: 0.75rem;"><i class="bi bi-bicycle me-1"></i>运动 {{ stats.latest_analysis.exercise_summary }}</span>
+                                        {% endif %}
+                                        {% if stats.latest_analysis.medication_summary %}
+                                        <span class="badge rounded-pill" style="background: rgba(255,255,255,0.16); font-weight: 400; font-size: 0.75rem;"><i class="bi bi-capsule me-1"></i>{{ stats.latest_analysis.medication_summary }}</span>
+                                        {% endif %}
+                                    </div>
+                                    {% if stats.latest_analysis.is_stale %}
+                                    <small class="d-block mt-1" style="opacity: 0.85; font-size: 0.72rem;"><i class="bi bi-clock-history me-1"></i>最近没有新数据，这是基于当时记录的分析</small>
+                                    {% endif %}
                                 </div>
                             </div>
-                            <button class="btn btn-link text-white p-0 ms-2 flex-shrink-0"
+                            <button class="btn btn-link text-white p-0 flex-shrink-0"
                                     type="button"
                                     data-bs-toggle="collapse"
                                     data-bs-target="#healthAnalysisDetails"
@@ -1165,39 +1178,19 @@
                             </button>
                         </div>
 
-                        <!-- 详情内容（可折叠，默认收起） -->
+                        <!-- 详情内容（可折叠，默认收起）：用药/血压等明细都在完整报告里，卡片只留结论和建议 -->
                         <div class="collapse" id="healthAnalysisDetails">
-                            <div class="row g-3 mb-3 mt-2 align-items-stretch">
-                                <div class="col-md-4 col-6 d-flex">
-                                    <div class="p-3 rounded flex-fill" style="background: rgba(255,255,255,0.15);">
-                                        <small class="d-block mb-1" style="opacity: 0.9;"><i class="bi bi-heart me-1"></i>血压状况</small>
-                                        <div class="small">{{ stats.latest_analysis.blood_pressure_summary }}</div>
-                                    </div>
-                                </div>
-                                <div class="col-md-4 col-6 d-flex">
-                                    <div class="p-3 rounded flex-fill" style="background: rgba(255,255,255,0.15);">
-                                        <small class="d-block mb-1" style="opacity: 0.9;"><i class="bi bi-bicycle me-1"></i>运动情况</small>
-                                        <div class="small">{{ stats.latest_analysis.exercise_summary }}</div>
-                                    </div>
-                                </div>
-                                <div class="col-md-4 col-6 d-flex">
-                                    <div class="p-3 rounded flex-fill" style="background: rgba(255,255,255,0.15);">
-                                        <small class="d-block mb-1" style="opacity: 0.9;"><i class="bi bi-capsule me-1"></i>用药评估</small>
-                                        <div class="small">{{ stats.latest_analysis.medication_summary }}</div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="mb-3">
-                                <strong class="d-block mb-2"><i class="bi bi-lightbulb me-1"></i>健康建议</strong>
-                                <ul class="mb-0" style="padding-left: 1.2rem;">
-                                    {% for rec in stats.latest_analysis.recommendations %}
+                            {% if stats.latest_analysis.recommendations %}
+                            <div class="mt-3">
+                                <strong class="d-block mb-2"><i class="bi bi-lightbulb me-1"></i>本次建议</strong>
+                                <ol class="mb-0 small" style="padding-left: 1.4rem;">
+                                    {% for rec in stats.latest_analysis.recommendations[:3] %}
                                     <li class="mb-1">{{ rec }}</li>
                                     {% endfor %}
-                                </ul>
+                                </ol>
                             </div>
-
-                            <div class="d-flex gap-2 flex-wrap">
+                            {% endif %}
+                            <div class="d-flex gap-2 flex-wrap mt-3">
                                 <button class="btn btn-light btn-sm" onclick="showFullAnalysis()">
                                     <i class="bi bi-file-text me-1"></i>查看完整报告
                                 </button>

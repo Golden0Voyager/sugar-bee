@@ -4,7 +4,11 @@ import traceback
 
 from flask import Blueprint, jsonify, request
 
-from services import generate_health_analysis
+from services import (
+    compact_med_summary,
+    generate_health_analysis,
+    parse_recommendations_from_report,
+)
 from user_manager import UserManager
 from utils.auth import login_required
 from utils.db import get_db
@@ -59,6 +63,12 @@ def get_latest_analysis():
             if analysis.get('recommendations'):
                 with contextlib.suppress(Exception):
                     analysis['recommendations'] = json.loads(analysis['recommendations'])
+            else:
+                # 旧记录兜底：recommendations 列为空串时从报告全文解析
+                analysis['recommendations'] = parse_recommendations_from_report(
+                    analysis.get('full_analysis') or '', limit=3)
+            # 老记录的用药摘要可能是整份用药清单原文，统一压成一行
+            analysis['medication_summary'] = compact_med_summary(analysis.get('medication_summary') or '')
             return jsonify(analysis)
         return jsonify({"message": "暂无分析记录"}), 404
     except Exception as e:

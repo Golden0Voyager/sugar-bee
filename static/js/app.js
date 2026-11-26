@@ -7264,7 +7264,7 @@
         const scoreLabel = (score === null || score === undefined) ? '未评分' : getScoreLabel(score);
         const days = analysis.days || 7;
         const daysLabel = `近${days}天`;
-        const generatedAt = analysis.created_at || analysis.analysis_date || '';
+        const generatedAt = (analysis.analysis_date || analysis.created_at || '').slice(0, 10);
         const glucoseSummary = analysis.glucose_summary || '';
         const bpSummary = analysis.blood_pressure_summary || '';
         const exSummary = analysis.exercise_summary || '';
@@ -7273,31 +7273,39 @@
         if (typeof recs === 'string') {
             try { recs = JSON.parse(recs); } catch (e) { recs = []; }
         }
+        const chip = (icon, text) => `<span class="badge rounded-pill" style="background: rgba(255,255,255,0.16); font-weight: 400; font-size: 0.75rem;"><i class="bi ${icon} me-1"></i>${escapeHtml(text)}</span>`;
+        const chipHtml = [
+            bpSummary ? chip('bi-heart', bpSummary) : '',
+            exSummary ? chip('bi-bicycle', `运动 ${exSummary}`) : '',
+            medSummary ? chip('bi-capsule', medSummary) : ''
+        ].join('');
         const recHtml = Array.isArray(recs) && recs.length
-            ? recs.map(r => `<li class="mb-1">${escapeHtml(String(r))}</li>`).join('')
-            : '<li class="mb-1 text-white-50">暂无具体建议</li>';
+            ? `<ol class="mb-0 small" style="padding-left: 1.4rem;">${recs.slice(0, 3).map(r => `<li class="mb-1">${escapeHtml(String(r))}</li>`).join('')}</ol>`
+            : '';
 
         return `
         <div class="row mb-4">
             <div class="col-12">
                 <div class="card" style="background: linear-gradient(135deg, #6366F1 0%, #4F46E5 100%); color: white;">
                     <div class="card-body">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <div class="d-flex align-items-center gap-2">
-                                <div class="text-center" style="min-width: 56px;">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div class="d-flex align-items-start gap-2 flex-grow-1" style="min-width: 0;">
+                                <div class="text-center flex-shrink-0" style="min-width: 56px;">
                                     <div class="fs-1 fw-bold lh-1">${score ?? '—'}</div>
-                                    <small style="opacity: 0.8; font-size: 0.7rem;">${scoreLabel}</small>
+                                    <small style="opacity: 0.85; font-size: 0.72rem;">${scoreLabel}</small>
                                 </div>
-                                <div class="ms-1">
-                                    <div class="d-flex align-items-center gap-2">
+                                <div class="flex-grow-1" style="min-width: 0;">
+                                    <div class="d-flex align-items-center flex-wrap gap-2">
                                         <h6 class="mb-0">综合健康分析</h6>
-                                        <span class="badge rounded-pill" style="background: rgba(255,255,255,0.2); font-size: 0.75rem;">${daysLabel}</span>
+                                        <span class="badge rounded-pill" style="background: rgba(255,255,255,0.2); font-size: 0.72rem;">${daysLabel}</span>
                                     </div>
-                                    <small style="opacity: 0.75; font-size: 0.75rem;">${generatedAt} 生成</small>
-                                    <div class="small mt-1" style="opacity: 0.95; line-height: 1.4;">${escapeHtml(glucoseSummary)}</div>
+                                    <small class="d-block" style="opacity: 0.7; font-size: 0.72rem;">${generatedAt} 生成</small>
+                                    ${glucoseSummary ? `<div class="small mt-1" style="opacity: 0.95;"><i class="bi bi-droplet me-1"></i>血糖 ${escapeHtml(glucoseSummary)}</div>` : ''}
+                                    ${chipHtml ? `<div class="d-flex flex-wrap gap-1 mt-2">${chipHtml}</div>` : ''}
+                                    ${(analysis.analysis_date && (new Date(String(analysis.analysis_date).slice(0, 10)) <= new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10))) ? '<small class="d-block mt-1" style="opacity: 0.85; font-size: 0.72rem;"><i class="bi bi-clock-history me-1"></i>最近没有新数据，这是基于当时记录的分析</small>' : ''}
                                 </div>
                             </div>
-                            <button class="btn btn-link text-white p-0 ms-2 flex-shrink-0"
+                            <button class="btn btn-link text-white p-0 flex-shrink-0"
                                     type="button"
                                     data-bs-toggle="collapse"
                                     data-bs-target="#healthAnalysisDetails"
@@ -7308,35 +7316,8 @@
                         </div>
 
                         <div class="collapse" id="healthAnalysisDetails">
-                            <div class="row g-3 mb-3 mt-2 align-items-stretch">
-                                <div class="col-md-4 col-6 d-flex">
-                                    <div class="p-3 rounded flex-fill" style="background: rgba(255,255,255,0.15);">
-                                        <small class="d-block mb-1" style="opacity: 0.9;"><i class="bi bi-heart me-1"></i>血压状况</small>
-                                        <div class="small">${escapeHtml(bpSummary)}</div>
-                                    </div>
-                                </div>
-                                <div class="col-md-4 col-6 d-flex">
-                                    <div class="p-3 rounded flex-fill" style="background: rgba(255,255,255,0.15);">
-                                        <small class="d-block mb-1" style="opacity: 0.9;"><i class="bi bi-bicycle me-1"></i>运动情况</small>
-                                        <div class="small">${escapeHtml(exSummary)}</div>
-                                    </div>
-                                </div>
-                                <div class="col-md-4 col-6 d-flex">
-                                    <div class="p-3 rounded flex-fill" style="background: rgba(255,255,255,0.15);">
-                                        <small class="d-block mb-1" style="opacity: 0.9;"><i class="bi bi-capsule me-1"></i>用药评估</small>
-                                        <div class="small">${escapeHtml(medSummary)}</div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="mb-3">
-                                <strong class="d-block mb-2"><i class="bi bi-lightbulb me-1"></i>健康建议</strong>
-                                <ul class="mb-0" style="padding-left: 1.2rem;">
-                                    ${recHtml}
-                                </ul>
-                            </div>
-
-                            <div class="d-flex gap-2 flex-wrap">
+                            ${recHtml ? `<div class="mt-3"><strong class="d-block mb-2"><i class="bi bi-lightbulb me-1"></i>本次建议</strong>${recHtml}</div>` : ''}
+                            <div class="d-flex gap-2 flex-wrap mt-3">
                                 <button class="btn btn-light btn-sm" onclick="showFullAnalysis()">
                                     <i class="bi bi-file-text me-1"></i>查看完整报告
                                 </button>
@@ -7451,6 +7432,14 @@
             return;
         }
 
+        const scoreVal = analysis.health_score;
+        const scoreLabelModal = (scoreVal === null || scoreVal === undefined) ? '未评分' : getScoreLabel(scoreVal);
+        // 从报告全文里抓「得分理由」一句话，弹窗顶部展示（不用滚到底才看到为什么是这个分）
+        const scoreReason = ((analysis.full_analysis.match(/得分理由[*：:\s]*\s*(.+)/) || [])[1] || '').replace(/\*\*/g, '').trim();
+        const scoreReasonHtml = scoreReason
+            ? `<div class="alert alert-light border small mb-2" style="border-color:#e2e8f0;"><i class="bi bi-info-circle text-primary me-1"></i>得分说明：${escapeHtml(scoreReason)}</div>`
+            : '';
+
         // 创建模态框
         const modal = document.createElement('div');
         modal.className = 'modal fade';
@@ -7465,27 +7454,18 @@
                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                     </div>
                     <div class="modal-body" id="reportContent">
-                        <div class="row mb-4">
-                            <div class="col-md-4 text-center">
-                                <div class="display-3 fw-bold text-primary">${analysis.health_score ?? '—'}</div>
-                                <div class="text-muted">健康评分</div>
+                        <div class="d-flex align-items-center flex-wrap gap-3 mb-2">
+                            <div class="text-center flex-shrink-0">
+                                <div class="display-5 fw-bold text-primary lh-1">${analysis.health_score ?? '—'}</div>
+                                <div class="text-muted small">${scoreLabelModal}</div>
                             </div>
-                            <div class="col-md-8">
-                                <div class="mb-3">
-                                    <strong>生成时间：</strong>${analysis.created_at || analysis.analysis_date}
-                                </div>
-                                <div class="mb-3">
-                                    <strong>生成方式：</strong>
-                                    <span class="badge ${analysis.is_auto_generated ? 'bg-success' : 'bg-info'}">
-                                        ${analysis.is_auto_generated ? '自动生成' : '手动生成'}
-                                    </span>
-                                </div>
-                                <div>
-                                    <strong>用户：</strong>${B.userName} · ${B.userGenderLabel} · ${B.userAge}岁
-                                </div>
+                            <div class="small text-muted flex-grow-1" style="min-width: 180px;">
+                                <div><i class="bi bi-calendar3 me-1"></i>近${analysis.days || 7}天 · ${(analysis.analysis_date || analysis.created_at || '').slice(0, 10)} 生成 · ${analysis.is_auto_generated ? '自动生成' : '手动生成'}</div>
+                                <div><i class="bi bi-person me-1"></i>${B.userName} · ${B.userGenderLabel} · ${B.userAge}岁</div>
                             </div>
                         </div>
-                        <hr>
+                        ${scoreReasonHtml}
+                        <hr class="mt-2">
                         <div id="fullAnalysisContent" class="markdown-content"></div>
                     </div>
                     <div class="modal-footer">

@@ -1060,6 +1060,15 @@
         .markdown-content li {
             margin-bottom: 0.5rem;
         }
+        /* 适老模式：报告正文字号加大、行距更松 */
+        .elderly-mode .markdown-content { font-size: 17.5px; line-height: 1.85; }
+        .elderly-mode .markdown-content li { margin-bottom: 0.6rem; }
+        /* 手机端报告标题降一级，避免 H1 占半屏 */
+        @media (max-width: 480px) {
+            .markdown-content h1 { font-size: 1.4rem; }
+            .markdown-content h2 { font-size: 1.2rem; }
+            .markdown-content h3 { font-size: 1.08rem; }
+        }
         .markdown-content strong {
             color: #1E293B;
             font-weight: 600;

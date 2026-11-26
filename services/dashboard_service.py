@@ -1,8 +1,10 @@
 import datetime
 import json
+import re
 
 import glucose_slots
 import settings
+from services.health_service import compact_med_summary, parse_recommendations_from_report
 from settings import BODY_COMP_CORE, BODY_COMP_FIELDS
 from user_manager import UserManager
 from utils.timezone import now as app_now
@@ -484,6 +486,15 @@ def get_dashboard_stats(db, user_id, slots=None):
                 latest_analysis['recommendations'] = json.loads(latest_analysis['recommendations'])
             except (json.JSONDecodeError, TypeError, ValueError):
                 latest_analysis['recommendations'] = []
+        else:
+            # 旧记录 recommendations 列是空串：从报告全文兜底解析（老报告没有结构化建议可用）
+            latest_analysis['recommendations'] = parse_recommendations_from_report(
+                latest_analysis.get('full_analysis') or '', limit=3)
+        # 老记录的用药摘要可能还是整份用药清单原文（曾把卡片拉出上千像素），统一压成一行
+        latest_analysis['medication_summary'] = compact_med_summary(latest_analysis.get('medication_summary') or '')
+        # 老格式摘要的前缀与卡片上的维度标签重复（「血糖 平均血糖: …」），归一化掉
+        latest_analysis['glucose_summary'] = (latest_analysis.get('glucose_summary') or '').replace('平均血糖: ', '平均 ', 1)
+        latest_analysis['exercise_summary'] = re.sub(r'^运动(记录)?[:：]\s*', '', latest_analysis.get('exercise_summary') or '')
         score = latest_analysis.get('health_score')
         if score is None:
             # 模型没写「综合健康得分」时存的是 NULL,不要拿 0 分冒充
