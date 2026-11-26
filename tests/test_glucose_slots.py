@@ -454,7 +454,8 @@ class TestIndexAndDayOverview:
         """JS 结论行的差值提示与两个后端槽位构建器都要有 target（双路同步守卫）。"""
         with open('static/js/app.js', encoding='utf-8') as f:
             js = f.read()
-        assert '比目标上限' in js and '比目标下限' in js
+        assert '比目标上限高' in js and '比目标下限低' in js
+        assert '比理想值高' in js
         assert 'last.target' in js
         with open('routes/api_dashboard.py', encoding='utf-8') as f:
             api = f.read()
