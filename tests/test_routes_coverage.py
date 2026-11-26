@@ -685,7 +685,10 @@ class TestDayOverviewMedFrequencies:
              patch('routes.api_dashboard.settings') as mock_settings:
             mock_settings.get_badge_for_rate.return_value = {'key': 'good', 'icon': '👍'}
             mock_settings.get_bmi_category.return_value = {'label': '正常', 'color': '#4CAF50'}
-            mock_settings.check_glucose_compliance.return_value = {'is_compliant': True, 'level': 'optimal'}
+            mock_settings.check_glucose_compliance.return_value = {
+                'is_compliant': True, 'level': 'optimal',
+                'target': {'min': 4.4, 'max': 7.0, 'optimal_max': 6.1, 'name': 'mock'},
+            }
             mock_c = MagicMock()
             mock_c.fetchall.side_effect = [
                 [], [], [], [],  # records/exercises/bp/weight
@@ -710,7 +713,10 @@ class TestDayOverviewMedFrequencies:
              patch('routes.api_dashboard.settings') as mock_settings:
             mock_settings.get_badge_for_rate.return_value = {'key': 'good', 'icon': '👍'}
             mock_settings.get_bmi_category.return_value = {'label': '正常', 'color': '#4CAF50'}
-            mock_settings.check_glucose_compliance.return_value = {'is_compliant': True, 'level': 'optimal'}
+            mock_settings.check_glucose_compliance.return_value = {
+                'is_compliant': True, 'level': 'optimal',
+                'target': {'min': 4.4, 'max': 7.0, 'optimal_max': 6.1, 'name': 'mock'},
+            }
             mock_c = MagicMock()
             # 2024-06-01 is Saturday → weekdays should skip
             mock_c.fetchall.side_effect = [
@@ -734,7 +740,10 @@ class TestDayOverviewMedFrequencies:
              patch('routes.api_dashboard.settings') as mock_settings:
             mock_settings.get_badge_for_rate.return_value = {'key': 'good', 'icon': '👍'}
             mock_settings.get_bmi_category.return_value = {'label': '正常', 'color': '#4CAF50'}
-            mock_settings.check_glucose_compliance.return_value = {'is_compliant': True, 'level': 'optimal'}
+            mock_settings.check_glucose_compliance.return_value = {
+                'is_compliant': True, 'level': 'optimal',
+                'target': {'min': 4.4, 'max': 7.0, 'optimal_max': 6.1, 'name': 'mock'},
+            }
             mock_c = MagicMock()
             mock_c.fetchall.side_effect = [
                 [], [], [], [],
@@ -757,7 +766,10 @@ class TestDayOverviewMedFrequencies:
              patch('routes.api_dashboard.settings') as mock_settings:
             mock_settings.get_badge_for_rate.return_value = {'key': 'good', 'icon': '👍'}
             mock_settings.get_bmi_category.return_value = {'label': '正常', 'color': '#4CAF50'}
-            mock_settings.check_glucose_compliance.return_value = {'is_compliant': True, 'level': 'optimal'}
+            mock_settings.check_glucose_compliance.return_value = {
+                'is_compliant': True, 'level': 'optimal',
+                'target': {'min': 4.4, 'max': 7.0, 'optimal_max': 6.1, 'name': 'mock'},
+            }
             mock_c = MagicMock()
             mock_c.fetchall.side_effect = [
                 [], [], [], [],
@@ -780,7 +792,10 @@ class TestDayOverviewMedFrequencies:
              patch('routes.api_dashboard.settings') as mock_settings:
             mock_settings.get_badge_for_rate.return_value = {'key': 'good', 'icon': '👍'}
             mock_settings.get_bmi_category.return_value = {'label': '正常', 'color': '#4CAF50'}
-            mock_settings.check_glucose_compliance.return_value = {'is_compliant': True, 'level': 'optimal'}
+            mock_settings.check_glucose_compliance.return_value = {
+                'is_compliant': True, 'level': 'optimal',
+                'target': {'min': 4.4, 'max': 7.0, 'optimal_max': 6.1, 'name': 'mock'},
+            }
             mock_c = MagicMock()
             mock_c.fetchall.side_effect = [
                 [], [], [], [],
@@ -1288,7 +1303,10 @@ class TestDashboardSlotMatchingDeep:
              patch('routes.api_dashboard.settings') as mock_settings:
             mock_settings.get_badge_for_rate.return_value = {'key': 'good', 'icon': '👍'}
             mock_settings.get_bmi_category.return_value = {'label': '正常', 'color': '#4CAF50'}
-            mock_settings.check_glucose_compliance.return_value = {'is_compliant': True, 'level': 'optimal'}
+            mock_settings.check_glucose_compliance.return_value = {
+                'is_compliant': True, 'level': 'optimal',
+                'target': {'min': 4.4, 'max': 7.0, 'optimal_max': 6.1, 'name': 'mock'},
+            }
             mock_c = MagicMock()
             mock_c.fetchall.side_effect = [
                 [{'value': 6.0, 'type': '空腹', 'timestamp': '2024-06-01 bad:00', 'is_predicted': 0}],
@@ -1306,7 +1324,10 @@ class TestDashboardSlotMatchingDeep:
              patch('routes.api_dashboard.settings') as mock_settings:
             mock_settings.get_badge_for_rate.return_value = {'key': 'good', 'icon': '👍'}
             mock_settings.get_bmi_category.return_value = {'label': '正常', 'color': '#4CAF50'}
-            mock_settings.check_glucose_compliance.return_value = {'is_compliant': True, 'level': 'optimal'}
+            mock_settings.check_glucose_compliance.return_value = {
+                'is_compliant': True, 'level': 'optimal',
+                'target': {'min': 4.4, 'max': 7.0, 'optimal_max': 6.1, 'name': 'mock'},
+            }
             mock_c = MagicMock()
             # records: 空腹 + CGM 都在, CGM 排第二
             mock_c.fetchall.side_effect = [
@@ -1332,7 +1353,10 @@ class TestDashboardSlotMatchingDeep:
              patch('routes.api_dashboard.settings') as mock_settings:
             mock_settings.get_badge_for_rate.return_value = {'key': 'good', 'icon': '👍'}
             mock_settings.get_bmi_category.return_value = {'label': '正常', 'color': '#4CAF50'}
-            mock_settings.check_glucose_compliance.return_value = {'is_compliant': True, 'level': 'optimal'}
+            mock_settings.check_glucose_compliance.return_value = {
+                'is_compliant': True, 'level': 'optimal',
+                'target': {'min': 4.4, 'max': 7.0, 'optimal_max': 6.1, 'name': 'mock'},
+            }
             mock_c = MagicMock()
             mock_c.fetchall.side_effect = [
                 [

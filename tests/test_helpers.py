@@ -26,7 +26,10 @@ class TestMockHealthSettings:
         mock_health_settings(s)
         # 验证 return_value 被正确设置了（不 assert_called_once，因为 helper 不调用方法）
         assert s.load_config.return_value == {'target_weight': None}
-        assert s.check_glucose_compliance.return_value == {'is_compliant': True, 'level': 'optimal'}
+        assert s.check_glucose_compliance.return_value == {
+            'is_compliant': True, 'level': 'optimal',
+            'target': {'min': 4.4, 'max': 7.0, 'optimal_max': 6.1, 'name': 'mock'},
+        }
         assert s.get_bmi_category.return_value == {'label': '正常', 'color': '#4CAF50'}
         assert s.get_badge_for_rate.return_value == {'key': 'good', 'icon': '👍'}
         assert s.GLUCOSE_TARGETS == {}
@@ -51,7 +54,10 @@ class TestMockDaySettings:
     def test_sets_return_values(self):
         s = MagicMock()
         mock_day_settings(s)
-        assert s.check_glucose_compliance.return_value == {'is_compliant': True, 'level': 'optimal'}
+        assert s.check_glucose_compliance.return_value == {
+            'is_compliant': True, 'level': 'optimal',
+            'target': {'min': 4.4, 'max': 7.0, 'optimal_max': 6.1, 'name': 'mock'},
+        }
         assert s.get_badge_for_rate.return_value == {'key': 'good', 'icon': '👍'}
         assert s.get_bmi_category.return_value == {'label': '正常', 'color': '#4CAF50'}
 
@@ -69,7 +75,10 @@ class TestMockDashboardServiceSettings:
         assert s.get_badge_for_rate.return_value == {'key': 'encourage', 'icon': '💪'}
         assert s.GLUCOSE_TARGETS == {}
         assert s.BADGE_SYSTEM == {}
-        assert s.check_glucose_compliance.return_value == {'is_compliant': True, 'level': 'optimal'}
+        assert s.check_glucose_compliance.return_value == {
+            'is_compliant': True, 'level': 'optimal',
+            'target': {'min': 4.4, 'max': 7.0, 'optimal_max': 6.1, 'name': 'mock'},
+        }
         assert s.calculate_bmi.return_value == 23.0
 
     def test_um_returns_config(self):

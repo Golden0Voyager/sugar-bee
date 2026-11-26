@@ -8,7 +8,10 @@ from unittest.mock import MagicMock
 def mock_health_settings(mock_settings, target_weight=None):
     """配置 api_dashboard.health_stats 的 mock settings 返回值"""
     mock_settings.load_config.return_value = {'target_weight': target_weight}
-    mock_settings.check_glucose_compliance.return_value = {'is_compliant': True, 'level': 'optimal'}
+    mock_settings.check_glucose_compliance.return_value = {
+        'is_compliant': True, 'level': 'optimal',
+        'target': {'min': 4.4, 'max': 7.0, 'optimal_max': 6.1, 'name': 'mock'},
+    }
     mock_settings.get_bmi_category.return_value = {'label': '正常', 'color': '#4CAF50'}
     mock_settings.get_badge_for_rate.return_value = {'key': 'good', 'icon': '👍'}
     mock_settings.GLUCOSE_TARGETS = {}
@@ -17,7 +20,10 @@ def mock_health_settings(mock_settings, target_weight=None):
 
 def mock_day_settings(mock_settings):
     """配置 api_dashboard.day_overview 的 mock settings 返回值"""
-    mock_settings.check_glucose_compliance.return_value = {'is_compliant': True, 'level': 'optimal'}
+    mock_settings.check_glucose_compliance.return_value = {
+        'is_compliant': True, 'level': 'optimal',
+        'target': {'min': 4.4, 'max': 7.0, 'optimal_max': 6.1, 'name': 'mock'},
+    }
     mock_settings.get_badge_for_rate.return_value = {'key': 'good', 'icon': '👍'}
     mock_settings.get_bmi_category.return_value = {'label': '正常', 'color': '#4CAF50'}
 
@@ -28,7 +34,10 @@ def mock_dashboard_service_settings(mock_settings, mock_um):
     mock_settings.get_badge_for_rate.return_value = {'key': 'encourage', 'icon': '💪'}
     mock_settings.GLUCOSE_TARGETS = {}
     mock_settings.BADGE_SYSTEM = {}
-    mock_settings.check_glucose_compliance.return_value = {'is_compliant': True, 'level': 'optimal'}
+    mock_settings.check_glucose_compliance.return_value = {
+        'is_compliant': True, 'level': 'optimal',
+        'target': {'min': 4.4, 'max': 7.0, 'optimal_max': 6.1, 'name': 'mock'},
+    }
     mock_settings.calculate_bmi.return_value = 23.0
     mock_um_instance = MagicMock()
     mock_um_instance.get_user_config.return_value = {'name': '测试', 'height': 170, 'target_weight': None}
