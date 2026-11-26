@@ -905,6 +905,30 @@ def _init_db_postgres():
         ''')
         c.execute('CREATE INDEX IF NOT EXISTS idx_checkup_user_date ON checkup_reports(user_id, checkup_date)')
 
+        # Garmin 手表每日生理指标（静息心率/HRV/睡眠/压力/身体电量/血氧，每用户每天一行）
+        c.execute(f'''
+            CREATE TABLE IF NOT EXISTS garmin_daily_metrics (
+                id {serial_pk_sql()},
+                user_id INTEGER NOT NULL,
+                date TEXT NOT NULL,
+                resting_hr INTEGER,
+                hrv INTEGER,
+                sleep_minutes INTEGER,
+                deep_sleep_minutes INTEGER,
+                light_sleep_minutes INTEGER,
+                rem_sleep_minutes INTEGER,
+                awake_minutes INTEGER,
+                sleep_score INTEGER,
+                stress_avg INTEGER,
+                body_battery_high INTEGER,
+                body_battery_low INTEGER,
+                spo2_avg INTEGER,
+                synced_at {timestamp_type()} {current_timestamp_default()},
+                UNIQUE (user_id, date)
+            )
+        ''')
+        c.execute('CREATE INDEX IF NOT EXISTS idx_garmin_metrics_user_date ON garmin_daily_metrics(user_id, date)')
+
         c.execute(f'''
             CREATE TABLE IF NOT EXISTS checkup_items (
                 id {serial_pk_sql()},
@@ -1187,6 +1211,27 @@ def _init_db_sqlite():
             summary TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP)''')
         c.execute('CREATE INDEX IF NOT EXISTS idx_checkup_user_date ON checkup_reports(user_id, checkup_date)')
+
+        # Garmin 手表每日生理指标（静息心率/HRV/睡眠/压力/身体电量/血氧，每用户每天一行）
+        c.execute('''CREATE TABLE IF NOT EXISTS garmin_daily_metrics (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            date TEXT NOT NULL,
+            resting_hr INTEGER,
+            hrv INTEGER,
+            sleep_minutes INTEGER,
+            deep_sleep_minutes INTEGER,
+            light_sleep_minutes INTEGER,
+            rem_sleep_minutes INTEGER,
+            awake_minutes INTEGER,
+            sleep_score INTEGER,
+            stress_avg INTEGER,
+            body_battery_high INTEGER,
+            body_battery_low INTEGER,
+            spo2_avg INTEGER,
+            synced_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (user_id, date))''')
+        c.execute('CREATE INDEX IF NOT EXISTS idx_garmin_metrics_user_date ON garmin_daily_metrics(user_id, date)')
 
         c.execute('''CREATE TABLE IF NOT EXISTS checkup_items (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

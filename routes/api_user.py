@@ -385,9 +385,17 @@ def sync_garmin():
     try:
         days = garmin_service.get_sync_days(current_uid)
         result = garmin_service.sync_activities(current_uid, days=days)
+        # 生理指标（静息心率/HRV/睡眠/压力）一并增量拉取；失败不影响活动同步结果
+        try:
+            result['metrics'] = garmin_service.sync_daily_metrics(current_uid)
+        except Exception as metric_err:
+            result['metrics'] = {'error': str(metric_err)}
+        metrics_note = ''
+        if isinstance(result.get('metrics'), dict) and result['metrics'].get('synced') is not None:
+            metrics_note = f"，生理指标同步 {result['metrics']['synced']} 天"
         return api_success(
             data=result,
-            message=f"同步完成（近 {days} 天）：新增 {result['inserted']} 条，跳过 {result['skipped']} 条"
+            message=f"同步完成（近 {days} 天）：新增 {result['inserted']} 条，跳过 {result['skipped']} 条{metrics_note}"
         )
     except Exception as e:
         traceback.print_exc()

@@ -11,6 +11,7 @@ import contextlib
 import os
 import time
 import traceback
+from datetime import date as _date
 from datetime import timedelta
 
 from garminconnect import (
@@ -23,6 +24,7 @@ from garminconnect import (
 from services.gcs_sync import sync_file_from_gcs
 from utils.db import get_raw_conn, put_raw_conn
 from utils.timezone import today as app_today
+
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOKEN_DIR = os.environ.get('GARMIN_TOKEN_DIR', os.path.join(_PROJECT_ROOT, '.garmin_tokens'))
 TOKEN_GCS_PATH = 'garmin_tokens/garmin_tokens.json'
@@ -253,6 +255,128 @@ def get_sync_days(user_id):
     return min(SYNC_DAY_OPTIONS, key=lambda x: abs(x - days))
 
 
+def _deep_get(obj, key):
+    """在任意嵌套的 dict/list 里找第一个匹配 key 的值；找不到返回 None。
+    Garmin 各接口返回形状随库版本/账号区域有差异，用它做容错提取。"""
+    if isinstance(obj, dict):
+        if key in obj:
+            return obj[key]
+        for v in obj.values():
+            r = _deep_get(v, key)
+            if r is not None:
+                return r
+    elif isinstance(obj, list):
+        for v in obj:
+            r = _deep_get(v, key)
+            if r is not None:
+                return r
+    return None
+
+
+def _as_int(v):
+    try:
+        return int(round(float(v))) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _seconds_to_minutes(v):
+    v = _as_int(v)
+    return int(v // 60) if v is not None and v > 0 else None
+
+
+def sync_daily_metrics(user_id, days=14):
+    """拉取近 N 天 Garmin 每日生理指标（静息心率/HRV/睡眠/压力/身体电量/血氧）
+    并逐日 upsert 进 garmin_daily_metrics。
+
+    - 增量：从库里该用户已同步的最后一天开始，避免重复请求
+    - 单个指标失败置 None，整天全败才计入 failed，不阻塞活动同步
+    - 返回 {'synced': n, 'failed': k, 'from': date, 'to': date}
+    """
+    with _no_proxy():
+        client = _get_client(user_id)
+    end_date = app_today()
+    start_date = end_date - timedelta(days=days)
+
+    conn = get_raw_conn()
+    c = conn.cursor()
+    try:
+        c.execute("SELECT MAX(date) FROM garmin_daily_metrics WHERE user_id=?", (user_id,))
+        row = c.fetchone()
+        last_synced = row[0] if row else None
+        if last_synced:
+            with contextlib.suppress(ValueError):
+                last_day = _date.fromisoformat(str(last_synced)[:10])
+                if last_day > start_date:
+                    # 从最后已同步那天本身重拉（upsert 幂等）：保证 GARMIN_SYNC_TODAY
+                    # 强制同步过的当天不完整数据，次日会被正常刷新
+                    start_date = last_day
+
+        synced = failed = 0
+        day = start_date
+        while day <= end_date:
+            day_str = day.isoformat()
+            if day_str == end_date.isoformat() and not os.environ.get('GARMIN_SYNC_TODAY'):
+                # 当天未结束，睡眠/压力等日汇总尚不完整，跳过（次日补）
+                day += timedelta(days=1)
+                continue
+            day_values = {}
+            with contextlib.suppress(Exception):
+                day_values['resting_hr'] = _as_int(_deep_get(client.get_rhr_day(day_str), 'restingHeartRate'))
+            with contextlib.suppress(Exception):
+                day_values['hrv'] = _as_int(_deep_get(client.get_hrv_data(day_str), 'lastNightAvg'))
+            with contextlib.suppress(Exception):
+                sleep_data = client.get_sleep_data(day_str)
+                day_values['sleep_minutes'] = _seconds_to_minutes(_deep_get(sleep_data, 'sleepTimeSeconds'))
+                day_values['deep_sleep_minutes'] = _seconds_to_minutes(_deep_get(sleep_data, 'deepSleepSeconds'))
+                day_values['light_sleep_minutes'] = _seconds_to_minutes(_deep_get(sleep_data, 'lightSleepSeconds'))
+                day_values['rem_sleep_minutes'] = _seconds_to_minutes(_deep_get(sleep_data, 'remSleepSeconds'))
+                day_values['awake_minutes'] = _seconds_to_minutes(_deep_get(sleep_data, 'awakeSleepSeconds'))
+                sleep_scores = _deep_get(sleep_data, 'sleepScores')
+                if isinstance(sleep_scores, dict):
+                    day_values['sleep_score'] = _as_int(_deep_get(sleep_scores.get('overall', {}), 'value'))
+            with contextlib.suppress(Exception):
+                day_values['stress_avg'] = _as_int(_deep_get(client.get_stress_data(day_str), 'averageStressLevel'))
+            with contextlib.suppress(Exception):
+                battery = client.get_body_battery(day_str)
+                charged = _deep_get(battery, 'charged')
+                if isinstance(charged, list):
+                    charged = max((x for x in charged if x is not None), default=None)
+                day_values['body_battery_high'] = _as_int(charged)
+            with contextlib.suppress(Exception):
+                spo2 = client.get_spo2_data(day_str)
+                for k in ('avgValue', 'averageSpo2', 'spo2Value'):
+                    got = _deep_get(spo2, k)
+                    if got is not None:
+                        day_values['spo2_avg'] = _as_int(got)
+                        break
+
+            if day_values:
+                cols = ', '.join(day_values.keys())
+                ph = ', '.join(['?'] * (len(day_values) + 2))
+                updates = ', '.join(f"{k}=excluded.{k}" for k in day_values)
+                c.execute(
+                    f"INSERT INTO garmin_daily_metrics (user_id, date, {cols}) VALUES ({ph}) "
+                    f"ON CONFLICT(user_id, date) DO UPDATE SET {updates}, synced_at=CURRENT_TIMESTAMP",
+                    (user_id, day_str, *day_values.values())
+                )
+                synced += 1
+            else:
+                failed += 1
+            day += timedelta(days=1)
+        conn.commit()
+        return {'synced': synced, 'failed': failed,
+                'from': start_date.isoformat(), 'to': end_date.isoformat()}
+    except GarminConnectTooManyRequestsError:
+        conn.rollback()
+        raise RuntimeError("Garmin 请求过于频繁，稍后再试") from None
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        put_raw_conn(conn)
+
+
 def sync_all_bindings(days=None):
     """遍历所有绑定用户逐个同步，单个失败不影响其他人。返回 {user_id: 结果}。
 
@@ -264,15 +388,26 @@ def sync_all_bindings(days=None):
         uid = binding['user_id']
         seen.add(uid)
         try:
-            results[uid] = sync_activities(uid, days=days or get_sync_days(uid))
+            result = sync_activities(uid, days=days or get_sync_days(uid))
         except Exception as e:
-            results[uid] = {'error': str(e)}
+            result = {'error': str(e)}
+        # 生理指标（静息心率/HRV/睡眠/压力）随活动一起同步，失败不影响活动结果
+        try:
+            result['metrics'] = sync_daily_metrics(uid)
+        except Exception as e:
+            result['metrics'] = {'error': str(e)}
+        results[uid] = result
     legacy_uid = _legacy_user_id()
     if legacy_uid and legacy_uid not in seen and os.environ.get('GARMIN_EMAIL'):
         try:
-            results[legacy_uid] = sync_activities(legacy_uid, days=days or get_sync_days(legacy_uid))
+            result = sync_activities(legacy_uid, days=days or get_sync_days(legacy_uid))
         except Exception as e:
-            results[legacy_uid] = {'error': str(e)}
+            result = {'error': str(e)}
+        try:
+            result['metrics'] = sync_daily_metrics(legacy_uid)
+        except Exception as e:
+            result['metrics'] = {'error': str(e)}
+        results[legacy_uid] = result
     return results
 
 
