@@ -133,12 +133,40 @@ class TestQuickInfoHome:
         keys = set(re.findall(r'data-quick-card="([^"]+)"', template))
         assert keys == set(QUICK_INFO_CARD_KEYS)
         assert 'repeat(auto-fit, minmax(180px, 1fr))' in css
+        wide_grid = re.search(
+            r'@media \(min-width: 1200px\).*?\.overview-quick-grid\s*\{(.*?)\}', css, re.S)
+        assert wide_grid and 'align-items: stretch;' in wide_grid.group(1)
         assert 'overflow-x: auto' in css
         assert 'scroll-snap-type: x proximity' in css
         assert 'flex: 0 0 260px' in css
         assert "throw new Error('服务器未确认保存')" in js
         assert 'quickInfoHidden = previous;' in js
         assert 'applyQuickInfoVisibility();' in js
+        assert 'min-height: auto !important;' in css
+        assert 'linear-gradient(transparent, var(--bs-light))' in css
+
+    def test_date_refresh_uses_stable_card_selectors_and_complete_med_tabs(self):
+        """日期前后切换不能按列号串卡，也不能弄丢同步按钮或补剂页签。"""
+        with open('static/js/app.js', encoding='utf-8') as f:
+            js = f.read()
+
+        assert '#todayOverviewCard .col-md-3:nth-child' not in js
+        for key, data_key, variable in [
+            ('exercise', 'exercise', 'ex'), ('blood_pressure', 'bp', 'bp'), ('weight', 'weight', 'wt')
+        ]:
+            assert f"document.querySelector('[data-quick-card=\"{key}\"] > .p-2')" in js
+            assert f"_rebuildCardHeader({variable}Card, '{data_key}')" in js
+        assert "document.querySelector('[data-quick-card=\"medication\"] > .p-2')" in js
+        assert 'if (!cardEl) return;' in js
+        assert 'if (!medEl) return;' in js
+
+        header_renderer = re.search(r'function _rebuildCardHeader\(.*?\n    \}', js, re.S)
+        assert header_renderer
+        assert 'headerEl.innerHTML' not in header_renderer.group(0)
+        assert "medPanelHtml('render-med-list'" in js
+        assert "medPanelHtml('render-supp-list'" in js
+        assert "['card-', 'overview-', 'render-']" in js
+        assert 'if (!shown) return;' in js
 
 
 def test_sqlite_old_database_gets_quick_info_column(tmp_path, monkeypatch):

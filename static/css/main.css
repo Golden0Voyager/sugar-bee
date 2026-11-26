@@ -158,7 +158,7 @@
             .overview-quick-grid {
                 display: grid;
                 grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-                align-items: start;
+                align-items: stretch;
                 gap: 8px;
                 width: 100%;
                 margin-left: 0;
@@ -1418,7 +1418,7 @@
             left: 0;
             right: 0;
             height: 28px;
-            background: linear-gradient(transparent, white);
+            background: linear-gradient(transparent, var(--bs-light));
             pointer-events: none;
         }
         .med-list-collapse.expanded + .med-list-expand-btn .expand-text { display: none; }
@@ -2089,7 +2089,8 @@
             }
             .overview-quick-card > div {
                 padding: 16px;
-                min-height: auto;
+                /* 覆盖卡片内联 min-height，手机端按实际内容自然增高。 */
+                min-height: auto !important;
             }
             .overview-quick-card .fw-semibold,
             .overview-quick-card .text-muted {

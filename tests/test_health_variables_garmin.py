@@ -490,8 +490,8 @@ class TestTodayGarminCard:
             assert get_latest_metrics_full(1) is None
         conn.close()
 
-    def test_home_shows_watch_card_with_data(self, client_authenticated, isolate_db):
-        """有 Garmin 数据 → 「今日记录」里出现手表卡，且位于用药卡之前。"""
+    def test_home_shows_body_data_card_with_data(self, client_authenticated, isolate_db):
+        """有 Garmin 数据 → 「今日记录」里出现身体数据卡，且位于用药卡之前。"""
         import sqlite3 as _sq
 
         from core.config import get_db_name
@@ -506,11 +506,12 @@ class TestTodayGarminCard:
         with patch('services.garmin_service.has_garmin_binding', return_value=False):
             html = client_authenticated.get('/').get_data(as_text=True)
         assert '昨晚睡眠' in html and '静息心率' in html and '身体电量' in html
+        assert '🔋' in html and '身体数据' in html
         assert html.index('data-quick-card="garmin"') < html.index('data-quick-card="medication"'), \
-            '手表卡应在用药卡之前'
+            '身体数据卡应在用药卡之前'
 
-    def test_home_hides_watch_card_without_data(self, client_authenticated, isolate_db):
-        """没同步过数据 → 完全没有手表卡。"""
+    def test_home_hides_body_data_card_without_data(self, client_authenticated, isolate_db):
+        """没同步过数据 → 完全没有身体数据卡。"""
         html = client_authenticated.get('/').get_data(as_text=True)
         assert '昨晚睡眠' not in html
 

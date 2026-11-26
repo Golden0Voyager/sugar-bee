@@ -420,7 +420,7 @@
                             <div class="form-check mb-2"><input class="form-check-input quick-info-toggle" type="checkbox" id="quickToggleWeight" data-quick-info-option="weight" {{ 'checked' if 'weight' not in quick_info_hidden else '' }}><label class="form-check-label small" for="quickToggleWeight">⚖️ 体重</label></div>
                             {% endif %}
                             {% if is_garmin_user %}
-                            <div class="form-check mb-2"><input class="form-check-input quick-info-toggle" type="checkbox" id="quickToggleGarmin" data-quick-info-option="garmin" {{ 'checked' if 'garmin' not in quick_info_hidden else '' }}><label class="form-check-label small" for="quickToggleGarmin">⌚ 手表</label></div>
+                            <div class="form-check mb-2"><input class="form-check-input quick-info-toggle" type="checkbox" id="quickToggleGarmin" data-quick-info-option="garmin" {{ 'checked' if 'garmin' not in quick_info_hidden else '' }}><label class="form-check-label small" for="quickToggleGarmin">🔋 身体数据</label></div>
                             {% endif %}
                             {% if has_med %}
                             <div class="form-check mb-2"><input class="form-check-input quick-info-toggle" type="checkbox" id="quickToggleMed" data-quick-info-option="medication" {{ 'checked' if 'medication' not in quick_info_hidden else '' }}><label class="form-check-label small" for="quickToggleMed">🧩 用药</label></div>
@@ -593,12 +593,12 @@
                 </div>
                 {% endif %}{# end weight #}
                 {% if has_garmin_data %}
-                <!-- 手表（Garmin 生理指标，最新有数据的一天） -->
+                <!-- 身体数据（Garmin 生理指标，最新有数据的一天） -->
                 <div class="col-12 col-md-3 overview-quick-card" data-quick-card="garmin" {{ 'hidden' if not show_garmin else '' }}>
                     <div class="p-2 rounded h-100" style="background: var(--bs-light); min-height: 120px;">
                         <div class="d-flex align-items-center gap-1 mb-2">
-                            <span style="font-size: 1rem;">⌚</span>
-                            <span class="fw-bold" style="color: #5E35B1;">手表</span>
+                            <span style="font-size: 1rem;">🔋</span>
+                            <span class="fw-bold" style="color: #5E35B1;">身体数据</span>
                             <div class="ms-auto"><span class="text-muted" style="font-size: 0.72rem;">{{ stats.today_garmin.date[5:] }} 数据</span></div>
                         </div>
                         <div style="font-size: 0.85rem;" class="text-muted">

@@ -608,17 +608,29 @@
     window._ovData = { exercise: [], bp: [], weight: [] };
     window._ovIdx = { exercise: 0, bp: 0, weight: 0 };
 
-    function _rebuildCardHeader(cardEl, type, icon, label, color) {
+    function _rebuildCardHeader(cardEl, type) {
+        if (!cardEl) return;
         const items = window._ovData[type];
         const headerEl = cardEl.querySelector('.d-flex.align-items-center');
-        let navHtml = '';
-        if (items.length > 1) {
-            navHtml = `<span class="ms-auto overview-card-nav" id="nav-${type}">
-                <button onclick="overviewCardNav('${type}',-1)" title="上一条">&lsaquo;</button>
-                <span class="nav-idx">1/${items.length}</span>
-                <button onclick="overviewCardNav('${type}',1)" title="下一条">&rsaquo;</button></span>`;
+        if (headerEl) {
+            // 只更新记录翻页器，保留卡片标题和 Garmin 同步按钮。
+            headerEl.querySelector(`#nav-${type}`)?.remove();
+            if (items.length > 1) {
+                const nav = document.createElement('span');
+                nav.className = 'overview-card-nav';
+                nav.id = `nav-${type}`;
+                nav.innerHTML = `
+                    <button type="button" onclick="overviewCardNav('${type}',-1)" title="上一条">&lsaquo;</button>
+                    <span class="nav-idx">1/${items.length}</span>
+                    <button type="button" onclick="overviewCardNav('${type}',1)" title="下一条">&rsaquo;</button>`;
+                const actions = headerEl.querySelector('.ms-auto.d-flex');
+                if (actions) actions.prepend(nav);
+                else {
+                    nav.classList.add('ms-auto');
+                    headerEl.appendChild(nav);
+                }
+            }
         }
-        headerEl.innerHTML = `<span style="font-size:1rem;">${icon}</span><span class="fw-bold" style="color:${color};">${label}</span>${navHtml}`;
         // 确保内容容器存在
         if (!cardEl.querySelector(`#overview-${type}-content`)) {
             const div = document.createElement('div');
@@ -635,13 +647,13 @@
         if (!items.length) { el.innerHTML = '<div class="text-muted small">暂无运动记录</div>'; return; }
         const e = items[idx];
         const isStrength = !!e.total_sets;
-        const rawName = (e.notes && e.notes !== e.type) ? ` · ${e.notes}` : '';
+        const rawName = (e.notes && e.notes !== e.type) ? ` · ${escapeHtml(e.notes)}` : '';
         let h = `<div style="font-size:0.85rem;" class="text-muted">
-            <div class="fw-semibold text-dark mb-1">${e.type}${rawName}${e.total_sets ? ` · ${e.total_sets}组` : ''}${e.total_reps ? ` / ${e.total_reps}次` : ''}</div>`;
-        if (e.distance) h += `<div>📏 ${e.distance}km · ${e.duration||'--'}</div>`;
-        else h += `<div>⏱️ ${e.duration||'--'}</div>`;
-        if (e.pace) h += `<div>⏱️ 平均配速 ${e.pace}${String(e.pace).includes('/km') ? '' : '/km'}</div>`;
-        if (e.max_pace) h += `<div>⏱️ 最大配速 ${e.max_pace}${String(e.max_pace).includes('/km') ? '' : '/km'}</div>`;
+            <div class="fw-semibold text-dark mb-1">${escapeHtml(e.type)}${rawName}${e.total_sets ? ` · ${e.total_sets}组` : ''}${e.total_reps ? ` / ${e.total_reps}次` : ''}</div>`;
+        if (e.distance) h += `<div>📏 ${e.distance}km · ${escapeHtml(e.duration || '--')}</div>`;
+        else h += `<div>⏱️ ${escapeHtml(e.duration || '--')}</div>`;
+        if (e.pace) h += `<div>⏱️ 平均配速 ${escapeHtml(e.pace)}${String(e.pace).includes('/km') ? '' : '/km'}</div>`;
+        if (e.max_pace) h += `<div>⏱️ 最大配速 ${escapeHtml(e.max_pace)}${String(e.max_pace).includes('/km') ? '' : '/km'}</div>`;
         if (e.heart_rate) h += `<div>💓 平均心率 ${e.heart_rate}bpm</div>`;
         if (e.max_heart_rate) h += `<div>💓 最大心率 ${e.max_heart_rate}bpm</div>`;
         if (e.training_load) h += `<div>🏋️ 训练负荷 ${e.training_load}</div>`;
@@ -852,91 +864,99 @@
         };
         window._ovIdx = { exercise: 0, bp: 0, weight: 0 };
 
-        // 运动
-        const exCard = document.querySelector('#todayOverviewCard .col-md-3:nth-child(1) .p-2');
-        _rebuildCardHeader(exCard, 'exercise', '🏃', '运动', 'var(--md-primary)');
+        // 按卡片标识更新，不能用第几列定位：新增、隐藏或调整顺序都不应串卡。
+        const exCard = document.querySelector('[data-quick-card="exercise"] > .p-2');
+        _rebuildCardHeader(exCard, 'exercise');
         _renderExerciseItem();
 
-        // 血压
-        const bpCard = document.querySelector('#todayOverviewCard .col-md-3:nth-child(2) .p-2');
-        _rebuildCardHeader(bpCard, 'bp', '❤️', '血压', 'var(--md-secondary)');
+        const bpCard = document.querySelector('[data-quick-card="blood_pressure"] > .p-2');
+        _rebuildCardHeader(bpCard, 'bp');
         _renderBpItem();
 
-        // 体重
-        const wtCard = document.querySelector('#todayOverviewCard .col-md-3:nth-child(3) .p-2');
-        _rebuildCardHeader(wtCard, 'weight', '⚖️', '体重', '#00897B');
+        const wtCard = document.querySelector('[data-quick-card="weight"] > .p-2');
+        _rebuildCardHeader(wtCard, 'weight');
         _renderWeightItem();
 
-        // 用药
-        const medEl = document.querySelector('#todayOverviewCard .col-md-3:nth-child(4) .p-2');
-        if (data.med_status.plans && data.med_status.plans.length > 0) {
-            const weekdayMap = {Monday:'周一',Tuesday:'周二',Wednesday:'周三',Thursday:'周四',Friday:'周五',Saturday:'周六',Sunday:'周日'};
-            const longTermMeds = data.med_status.plans.filter(m => (m.category || 'long_term') !== 'temporary');
-            const tempPlanMeds = data.med_status.plans.filter(m => (m.category || 'long_term') === 'temporary');
-            const suppMeds = data.med_status.plans.filter(m => (m.category || 'long_term') === 'supplement');
-            const nonSuppMeds = data.med_status.plans.filter(m => (m.category || 'long_term') !== 'supplement');
-            const tempMeds = data.med_status.temp_medications || [];
+        // 身体数据卡由首屏 Garmin 数据驱动，不在日期概览刷新中重写。
+        const medEl = document.querySelector('[data-quick-card="medication"] > .p-2');
+        if (!medEl) return;
+        const medStatus = data.med_status || {};
+        const plans = Array.isArray(medStatus.plans) ? medStatus.plans : [];
+        const tempMeds = Array.isArray(medStatus.temp_medications) ? medStatus.temp_medications : [];
+        const takenDetails = medStatus.taken_details || {};
+        const longTermMeds = plans.filter(m => !['temporary', 'supplement'].includes(m.category || 'long_term'));
+        const tempPlanMeds = plans.filter(m => (m.category || 'long_term') === 'temporary');
+        const suppMeds = plans.filter(m => (m.category || 'long_term') === 'supplement');
+        const nonSuppCount = longTermMeds.length + tempPlanMeds.length + tempMeds.length;
+        const weekdayMap = {Monday:'周一',Tuesday:'周二',Wednesday:'周三',Thursday:'周四',Friday:'周五',Saturday:'周六',Sunday:'周日'};
 
-            let medHtml = `<div class="d-flex align-items-center gap-1 mb-2"><span style="font-size:1rem;">💊</span><span class="fw-bold" style="color:var(--md-info);">用药</span></div>
-                <div id="render-med-wrap" style="font-size:0.7rem;" class="text-muted">
-                <div class="med-tab-bar mb-2">
-                    <button class="med-tab-pill active" onclick="switchOverviewMedTab(this, 'render-med-list')" style="font-size:0.7rem;padding:3px 8px;">💊 药物 (${nonSuppMeds.length})</button>
-                    <button class="med-tab-pill" onclick="switchOverviewMedTab(this, 'render-supp-list')" style="font-size:0.7rem;padding:3px 8px;">🧬 补剂 (${suppMeds.length})</button>
+        const medItemHtml = (med, adHoc = false) => {
+            const taken = Number(takenDetails[med.id]) || 0;
+            const icon = adHoc
+                ? '<span style="color:#ff9800; flex-shrink:0;">·</span>'
+                : taken >= (Number(med.times) || 1)
+                    ? '<span style="color:#4CAF50; flex-shrink:0;">✓</span>'
+                    : '<span style="color:#ccc; flex-shrink:0;">○</span>';
+            const dosage = med.dosage ? ` <span class="text-muted">${escapeHtml(med.dosage)}</span>` : '';
+            const timing = med.timing ? `<div style="font-size:0.7rem; color:#999;">${escapeHtml(med.timing)}</div>` : '';
+            const time = adHoc && med.time ? `<span class="text-muted" style="font-size:0.7rem; margin-left:3px;">${escapeHtml(med.time)}</span>` : '';
+            const notes = adHoc && med.notes ? `<div style="font-size:0.7rem; color:#999;">${escapeHtml(med.notes)}</div>` : '';
+            let badge = '';
+            const fd = med.frequency_detail || '';
+            if (!adHoc && (med.frequency || 'daily') !== 'daily') {
+                let text = '';
+                if (med.frequency === 'weekly') text = `每周${weekdayMap[fd] || fd}`;
+                else if (med.frequency === 'biweekly') text = `每两周·${weekdayMap[fd] || fd}`;
+                else if (med.frequency === 'monthly') text = `每月${fd}号`;
+                if (text) badge = `<span style="font-size:0.7rem; background:#f3e5f5; color:#6a1b9a; padding:0 4px; border-radius:3px; margin-left:3px;">${escapeHtml(text)}</span>`;
+            }
+            return `<div class="d-flex align-items-start gap-1 mb-1">${icon}<div style="line-height:1.3;"><span class="text-dark">${escapeHtml(med.name)}</span>${dosage}${badge}${time}${timing}${notes}</div></div>`;
+        };
+
+        const medGroupsHtml = (meds, badgeStyle) => {
+            const groups = {};
+            meds.forEach(med => {
+                const groupType = med.med_type || '';
+                if (!groups[groupType]) groups[groupType] = [];
+                groups[groupType].push(med);
+            });
+            return Object.keys(groups).sort().map((groupType, index) => `
+                <div style="margin:${index === 0 ? '0' : '6px'} 0 4px;"><span style="font-size:0.75rem; ${badgeStyle} padding:1px 6px; border-radius:3px;">${escapeHtml(groupType || '未分类')}</span></div>
+                ${groups[groupType].map(med => medItemHtml(med)).join('')}`).join('');
+        };
+
+        const medPanelHtml = (listId, innerId, content, emptyText, hidden = false) => `
+            <div id="${listId}"${hidden ? ' style="display:none;"' : ''}>
+                <div class="med-list-collapse" id="${innerId}">
+                    ${content || `<div class="text-center text-muted py-2" style="font-size:0.8rem;">${emptyText}</div>`}
+                    <div class="med-list-fade" id="${innerId}-fade"></div>
                 </div>
-                <div class="med-list-collapse" id="render-med-inner">`;
+                <button type="button" class="med-list-expand-btn" onclick="toggleMedListCollapse('${innerId}', '${innerId}-fade')"><span class="expand-text">展开更多 ▾</span><span class="collapse-text">收起 ▴</span></button>
+            </div>`;
 
-            // 长期用药（按 med_type 分组）
-            if (longTermMeds.length > 0) {
-                const groups = {};
-                longTermMeds.forEach(med => {
-                    const t = med.med_type || '';
-                    if (!groups[t]) groups[t] = [];
-                    groups[t].push(med);
-                });
-                let first = true;
-                Object.keys(groups).sort().forEach(groupType => {
-                    medHtml += `<div style="margin:${first ? '0' : '6px'} 0 4px;"><span style="font-size:0.65rem; color:#1565c0; background:#e3f2fd; padding:1px 6px; border-radius:3px;">${groupType || '未分类'}</span></div>`;
-                    first = false;
-                    groups[groupType].forEach(med => {
-                        const taken = data.med_status.taken_details[med.id] || 0;
-                        const icon = taken >= med.times ? '<span style="color:#4CAF50; flex-shrink:0;">✓</span>' : '<span style="color:#ccc; flex-shrink:0;">○</span>';
-                        const dosageStr = med.dosage ? ` <span class="text-muted">${med.dosage}</span>` : '';
-                        let badge = '';
-                        const freq = med.frequency || 'daily';
-                        const fd = med.frequency_detail || '';
-                        if (freq === 'weekly') badge = `<span style="font-size:0.65rem; background:#e3f2fd; color:#1976d2; padding:0 4px; border-radius:3px; margin-left:3px;">每周${weekdayMap[fd] || fd}</span>`;
-                        else if (freq === 'biweekly') badge = `<span style="font-size:0.65rem; background:#f3e5f5; color:#7b1fa2; padding:0 4px; border-radius:3px; margin-left:3px;">每两周·${weekdayMap[fd] || fd}</span>`;
-                        else if (freq === 'monthly') badge = `<span style="font-size:0.65rem; background:#fff3e0; color:#e65100; padding:0 4px; border-radius:3px; margin-left:3px;">每月${fd}号</span>`;
-                        const timingStr = med.timing ? `<div style="font-size:0.7rem; color:#999;">${med.timing}</div>` : '';
-                        medHtml += `<div class="d-flex align-items-start gap-1 mb-1">${icon}<div style="line-height:1.3;"><span class="text-dark">${med.name}</span>${dosageStr}${badge}${timingStr}</div></div>`;
-                    });
-                });
+        if (plans.length || tempMeds.length) {
+            let dailyContent = medGroupsHtml(longTermMeds, 'color:#1565c0; background:#e3f2fd;');
+            if (tempPlanMeds.length || tempMeds.length) {
+                dailyContent += `<div style="margin:6px 0 4px;"><span style="font-size:0.75rem; color:#e65100; background:#fff3e0; padding:1px 6px; border-radius:3px;">临时用药</span></div>`;
+                dailyContent += tempPlanMeds.map(med => medItemHtml(med)).join('');
+                dailyContent += tempMeds.map(med => medItemHtml(med, true)).join('');
             }
-
-            // 临时用药
-            if (tempPlanMeds.length > 0 || tempMeds.length > 0) {
-                medHtml += `<div style="margin:6px 0 4px;"><span style="font-size:0.65rem; color:#e65100; background:#fff3e0; padding:1px 6px; border-radius:3px;">临时用药</span></div>`;
-                tempPlanMeds.forEach(med => {
-                    const taken = data.med_status.taken_details[med.id] || 0;
-                    const icon = taken >= med.times ? '<span style="color:#4CAF50; flex-shrink:0;">✓</span>' : '<span style="color:#ccc; flex-shrink:0;">○</span>';
-                    const dosageStr = med.dosage ? ` <span class="text-muted">${med.dosage}</span>` : '';
-                    const timingStr = med.timing ? `<div style="font-size:0.7rem; color:#999;">${med.timing}</div>` : '';
-                    medHtml += `<div class="d-flex align-items-start gap-1 mb-1">${icon}<div style="line-height:1.3;"><span class="text-dark">${med.name}</span>${dosageStr}${timingStr}</div></div>`;
-                });
-                tempMeds.forEach(med => {
-                    const timeStr = med.time ? `<span class="text-muted" style="font-size:0.7rem; margin-left:3px;">${med.time}</span>` : '';
-                    const notesStr = med.notes ? `<div style="font-size:0.7rem; color:#999;">${med.notes}</div>` : '';
-                    medHtml += `<div class="d-flex align-items-start gap-1 mb-1"><span style="color:#ff9800; flex-shrink:0;">·</span><div style="line-height:1.3;"><span class="text-dark">${med.name}</span>${timeStr}${notesStr}</div></div>`;
-                });
-            }
-
-            medHtml += `<div class="med-list-fade" id="render-med-fade"></div></div>`;
-            medHtml += `<button class="med-list-expand-btn" onclick="toggleMedListCollapse('render-med-inner', 'render-med-fade')"><span class="expand-text">展开更多 ▾</span><span class="collapse-text">收起 ▴</span></button>`;
-            medHtml += `</div>`;
-            medEl.innerHTML = medHtml;
-            setTimeout(() => checkMedListOverflow('render-med-wrap'), 0);
+            const suppContent = medGroupsHtml(suppMeds, 'color:#00897B; background:#e0f2f1;');
+            medEl.innerHTML = `<div class="d-flex align-items-center gap-1 mb-2"><span style="font-size:1rem;">🧩</span><span class="fw-bold" style="color:var(--md-info);">用药</span></div>
+                <div id="render-med-wrap" style="font-size:0.8rem;" class="text-muted">
+                    <div class="med-tab-bar mb-2">
+                        <button type="button" class="med-tab-pill active" onclick="switchOverviewMedTab(this, 'render-med-list')" style="font-size:0.8rem; padding:4px 10px;">💊 药物 (${nonSuppCount})</button>
+                        <button type="button" class="med-tab-pill" onclick="switchOverviewMedTab(this, 'render-supp-list')" style="font-size:0.8rem; padding:4px 10px;">🧬 补剂 (${suppMeds.length})</button>
+                    </div>
+                    ${medPanelHtml('render-med-list', 'render-med-inner', dailyContent, '暂无药物')}
+                    ${medPanelHtml('render-supp-list', 'render-supp-inner', suppContent, '暂无补剂', true)}
+                </div>`;
+            setTimeout(() => {
+                checkMedListOverflow('render-med-list');
+                checkMedListOverflow('render-supp-list');
+            }, 0);
         } else {
-            medEl.innerHTML = `<div class="d-flex align-items-center gap-1 mb-2"><span style="font-size:1rem;">💊</span><span class="fw-bold" style="color:var(--md-info);">用药</span></div><div class="text-muted small">无用药计划</div>`;
+            medEl.innerHTML = '<div class="d-flex align-items-center gap-1 mb-2"><span style="font-size:1rem;">🧩</span><span class="fw-bold" style="color:var(--md-info);">用药</span></div><div class="text-muted small">无用药计划</div>';
         }
     }
 
@@ -6695,18 +6715,19 @@
 
     // ========== 今日概览 药物/补剂 Tab 切换 ==========
     function switchOverviewMedTab(btn, showId) {
+        const shown = document.getElementById(showId);
+        if (!shown) return;
         const bar = btn.parentElement;
         bar.querySelectorAll('.med-tab-pill').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
-        // 隐藏同级所有 tab 内容（紧跟 tab-bar 的 div），再显示目标
+        // 隐藏同组页签，兼容首屏 card-* 和日期刷新后的 render-* 两套内容。
         let sibling = bar.nextElementSibling;
         while (sibling) {
-            if (sibling.id && (sibling.id.startsWith('card-') || sibling.id.startsWith('overview-'))) {
+            if (sibling.id && ['card-', 'overview-', 'render-'].some(prefix => sibling.id.startsWith(prefix))) {
                 sibling.style.display = 'none';
             }
             sibling = sibling.nextElementSibling;
         }
-        const shown = document.getElementById(showId);
         shown.style.display = '';
         // 重置折叠状态
         const collapse = shown.querySelector('.med-list-collapse');
