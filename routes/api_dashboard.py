@@ -6,6 +6,7 @@ from flask import Blueprint, jsonify, request
 import glucose_slots
 import settings
 from services import build_timeline
+from services.garmin_service import get_metrics_for_date
 from user_manager import UserManager
 from utils.auth import login_required
 from utils.db import get_db
@@ -479,6 +480,7 @@ def api_day_overview():
             'exercises': exercises,
             'bps': bps,
             'weights': weights,
+            'garmin': get_metrics_for_date(current_user_id, date_str),
             'med_status': {'plans': med_plans, 'taken_details': taken_logs, 'temp_medications': temp_meds}
         })
     except Exception as e:

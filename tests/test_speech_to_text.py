@@ -211,3 +211,36 @@ class TestSpeechToTextRoute:
                 content_type='multipart/form-data')
             assert res.status_code == 429
             assert '限流' in res.get_json()['message']
+
+
+class TestSpeechRecordingFrontend:
+    """录音视觉状态必须明确、稳定，不能再用像故障一样的跳动动画。"""
+
+    def test_recording_has_stable_stop_button_timer_and_busy_copy(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        html = (root / 'templates/index.html').read_text(encoding='utf-8')
+        js = (root / 'static/js/app.js').read_text(encoding='utf-8')
+        css = (root / 'static/css/main.css').read_text(encoding='utf-8')
+
+        for element_id in ('speechBtnLabel', 'speechStatus', 'speechStatusText', 'speechStatusHint', 'speechElapsed'):
+            assert f'id="{element_id}"' in html
+        assert "recording: '停止'" in js
+        assert "busy: '识别中'" in js
+        assert "speechStatusText.textContent = '● 录音中'" in js
+        assert "recordClockTimer = setInterval(updateRecordingElapsed, 1000)" in js
+        assert '#speechBtn[data-state="recording"]' in css
+        assert 'beat-animation' not in js + html + css
+
+    def test_recording_state_clears_clock_and_respects_reduced_motion(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        js = (root / 'static/js/app.js').read_text(encoding='utf-8')
+        css = (root / 'static/css/main.css').read_text(encoding='utf-8')
+
+        assert 'clearInterval(recordClockTimer)' in js
+        assert 'clearRecordingClock();\n        speechBtn.disabled = isSpeechBusy;' in js
+        assert '@media (prefers-reduced-motion: reduce)' in css
+        assert '#speechBtn .spinner-border { animation: none; }' in css

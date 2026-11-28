@@ -313,7 +313,12 @@ def index():
         quick_info_hidden = normalize_hidden_cards((user or {}).get('quick_info_hidden'))
 
         # 4. 是否已绑定 Garmin（控制运动卡片上的"同步 Garmin"按钮显示）
-        from services.garmin_service import get_latest_metrics_badge, get_latest_metrics_full, has_garmin_binding
+        from services.garmin_service import (
+            get_latest_metrics_badge,
+            get_latest_metrics_full,
+            get_metrics_for_date,
+            has_garmin_binding,
+        )
         is_garmin_user = has_garmin_binding(current_user_id)
 
         # 4.1 分析卡片的手表徽章（有 Garmin 同步数据才有；读库失败不影响首页）
@@ -321,9 +326,11 @@ def index():
             with contextlib.suppress(Exception):
                 stats['latest_analysis']['garmin_badge'] = get_latest_metrics_badge(current_user_id)
 
-        # 4.2 「今日记录」的手表卡（最新一天完整生理指标；读库失败不影响首页）
+        # 4.2 身体数据卡严格跟随首页当天；历史只用于判断空数据时是否保留卡片。
         with contextlib.suppress(Exception):
-            stats['today_garmin'] = get_latest_metrics_full(current_user_id)
+            stats['today_garmin'] = get_metrics_for_date(current_user_id, stats['today_str'])
+            stats['has_garmin_history'] = bool(
+                stats['today_garmin'] or get_latest_metrics_full(current_user_id))
 
         # P1b：页面 JS 拆到版本化静态文件后，数据统一经 window.__BOOT__ 传入。
         # slotPredictions 原来在模板里用 Jinja 循环拼 JS 对象字面量，服务端直接

@@ -13,7 +13,7 @@
     <link rel="manifest" href="{{ static_url('manifest.json') }}">
     <!-- Favicon using emoji as data URI -->
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐝</text></svg>">
-    <link rel="apple-touch-icon" href="{{ static_url('icons/apple-touch-icon.png') }}">
+    <link rel="apple-touch-icon" href="{{ static_url('icons/bee-apple-touch-icon.png') }}">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" rel="stylesheet">
@@ -196,9 +196,11 @@
                         <button class="btn btn-light rounded-circle d-flex align-items-center justify-content-center"
                                 type="button"
                                 id="speechBtn"
-                                title="语音输入"
+                                data-state="idle"
+                                title="开始语音输入"
+                                aria-label="开始语音输入"
                                 style="width: 48px; height: 48px;">
-                            <i class="bi bi-mic-fill text-success" style="font-size: 1.2rem;"></i>
+                            <i class="bi bi-mic-fill" aria-hidden="true" style="font-size: 1.2rem;"></i>
                         </button>
 
                         <!-- Submit/Analyze Button -->
@@ -216,8 +218,13 @@
                 <!-- 按钮文字标签：单独一行，与上方三个圆钮逐一对齐，老人不用猜图标 -->
                 <div class="d-flex justify-content-end gap-2 mt-1">
                     <small class="text-muted text-center" style="width: 48px; font-size: 0.7rem;">拍照</small>
-                    <small class="text-muted text-center" style="width: 48px; font-size: 0.7rem;">语音</small>
+                    <small class="text-muted text-center" id="speechBtnLabel" style="width: 48px; font-size: 0.7rem;">语音</small>
                     <small class="text-muted text-center" style="width: 48px; font-size: 0.7rem;">识别</small>
+                </div>
+                <div id="speechStatus" class="speech-status d-none" data-state="idle" role="status" aria-live="polite">
+                    <span id="speechStatusText"></span>
+                    <span id="speechElapsed" class="speech-elapsed" aria-hidden="true"></span>
+                    <span id="speechStatusHint"></span>
                 </div>
 
                 <!-- AI Preview Area -->
@@ -393,19 +400,20 @@
             {% set has_weight = 'weight' in active_modules %}
             {% set has_med = 'medication' in active_modules %}
             {% set has_garmin_data = stats.get('today_garmin') is not none %}
+            {% set has_garmin_card = is_garmin_user or stats.get('has_garmin_history') %}
             {% set show_exercise = has_exercise and 'exercise' not in quick_info_hidden %}
             {% set show_bp = has_bp and 'blood_pressure' not in quick_info_hidden %}
             {% set show_weight = has_weight and 'weight' not in quick_info_hidden %}
-            {% set show_garmin = has_garmin_data and 'garmin' not in quick_info_hidden %}
+            {% set show_garmin = has_garmin_card and 'garmin' not in quick_info_hidden %}
             {% set show_med = has_med and 'medication' not in quick_info_hidden %}
-            {% set has_quick_options = has_exercise or has_bp or has_weight or has_med or has_garmin_data %}
+            {% set has_quick_options = has_exercise or has_bp or has_weight or has_med or has_garmin_card %}
             {% set has_quick_info = show_exercise or show_bp or show_weight or show_med or show_garmin %}
             <div class="mt-3 mb-2 d-flex justify-content-between align-items-center overview-quick-header" data-bs-toggle="collapse" data-bs-target="#quickInfoCollapse" aria-expanded="{{ 'true' if has_quick_options else 'false' }}" role="button" style="cursor: pointer;">
                 <h5 class="mb-0" style="font-size: 1.05rem;">今日记录</h5>
                 <div class="d-flex align-items-center gap-1">
                     <button type="button" class="btn btn-outline-secondary btn-sm quick-info-scroll-btn" onclick="event.stopPropagation(); scrollQuickInfo(-1)" title="向左查看"><i class="bi bi-chevron-left"></i></button>
                     <button type="button" class="btn btn-outline-secondary btn-sm quick-info-scroll-btn" onclick="event.stopPropagation(); scrollQuickInfo(1)" title="向右查看"><i class="bi bi-chevron-right"></i></button>
-                    {% if has_exercise or has_bp or has_weight or has_med or is_garmin_user %}
+                    {% if has_exercise or has_bp or has_weight or has_med or has_garmin_card %}
                     <div class="dropdown quick-info-settings" onclick="event.stopPropagation()">
                         <button type="button" class="btn btn-link btn-sm text-secondary p-1" data-bs-toggle="dropdown" aria-expanded="false" title="显示设置"><i class="bi bi-sliders"></i></button>
                         <div class="dropdown-menu dropdown-menu-end p-3" onclick="event.stopPropagation()">
@@ -419,7 +427,7 @@
                             {% if has_weight %}
                             <div class="form-check mb-2"><input class="form-check-input quick-info-toggle" type="checkbox" id="quickToggleWeight" data-quick-info-option="weight" {{ 'checked' if 'weight' not in quick_info_hidden else '' }}><label class="form-check-label small" for="quickToggleWeight">⚖️ 体重</label></div>
                             {% endif %}
-                            {% if is_garmin_user %}
+                            {% if has_garmin_card %}
                             <div class="form-check mb-2"><input class="form-check-input quick-info-toggle" type="checkbox" id="quickToggleGarmin" data-quick-info-option="garmin" {{ 'checked' if 'garmin' not in quick_info_hidden else '' }}><label class="form-check-label small" for="quickToggleGarmin">🔋 身体数据</label></div>
                             {% endif %}
                             {% if has_med %}
@@ -592,15 +600,17 @@
                     </div>
                 </div>
                 {% endif %}{# end weight #}
-                {% if has_garmin_data %}
-                <!-- 身体数据（Garmin 生理指标，最新有数据的一天） -->
+                {% if has_garmin_card %}
+                <!-- 身体数据（严格跟随概览日期；无数据时保留空卡供前后切换） -->
                 <div class="col-12 col-md-3 overview-quick-card" data-quick-card="garmin" {{ 'hidden' if not show_garmin else '' }}>
                     <div class="p-2 rounded h-100" style="background: var(--bs-light); min-height: 120px;">
                         <div class="d-flex align-items-center gap-1 mb-2">
                             <span style="font-size: 1rem;">🔋</span>
                             <span class="fw-bold" style="color: #5E35B1;">身体数据</span>
-                            <div class="ms-auto"><span class="text-muted" style="font-size: 0.72rem;">{{ stats.today_garmin.date[5:] }} 数据</span></div>
+                            <div class="ms-auto"><span class="text-muted" data-garmin-date style="font-size: 0.72rem;">{{ (stats.today_garmin.date if has_garmin_data else stats.today_str)[5:] }} 数据</span></div>
                         </div>
+                        <div id="overview-garmin-content">
+                        {% if has_garmin_data %}
                         <div style="font-size: 0.85rem;" class="text-muted">
                             {% if stats.today_garmin.sleep_hours %}
                             <div>😴 昨晚睡眠 {{ stats.today_garmin.sleep_hours }} 小时{% if stats.today_garmin.deep_sleep_minutes %}（深睡 {{ (stats.today_garmin.deep_sleep_minutes / 60)|round(1) }} 小时）{% endif %}</div>
@@ -623,6 +633,10 @@
                             {% if stats.today_garmin.spo2_avg is not none %}
                             <div>🫁 血氧 {{ stats.today_garmin.spo2_avg }}%</div>
                             {% endif %}
+                        </div>
+                        {% else %}
+                        <div class="text-muted small">暂无身体数据</div>
+                        {% endif %}
                         </div>
                     </div>
                 </div>

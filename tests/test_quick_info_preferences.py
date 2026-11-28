@@ -167,6 +167,9 @@ class TestQuickInfoHome:
         assert "medPanelHtml('render-supp-list'" in js
         assert "['card-', 'overview-', 'render-']" in js
         assert 'if (!shown) return;' in js
+        assert '_renderGarminItem(data.garmin, data.date);' in js
+        assert 'function _renderGarminItem(garmin, dateStr)' in js
+        assert '暂无身体数据' in js
 
 
 def test_sqlite_old_database_gets_quick_info_column(tmp_path, monkeypatch):

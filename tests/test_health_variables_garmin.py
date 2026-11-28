@@ -462,7 +462,7 @@ class TestLatestAnalysisBadgeRoute:
 
 
 # ============================================================
-# 首页「今日记录」手表卡
+# 首页「今日记录」身体数据卡
 # ============================================================
 
 class TestTodayGarminCard:
@@ -490,8 +490,21 @@ class TestTodayGarminCard:
             assert get_latest_metrics_full(1) is None
         conn.close()
 
+    def test_metrics_for_date_never_falls_back_to_another_day(self):
+        from services.garmin_service import get_metrics_for_date
+        conn = make_conn([
+            (1, '2026-11-27', 56, 25),
+            (1, '2026-11-28', 60, 30),
+        ])
+        with patch('services.garmin_service.get_raw_conn', return_value=conn), \
+             patch('services.garmin_service.put_raw_conn'):
+            assert get_metrics_for_date(1, '2026-11-27')['resting_hr'] == 56
+            assert get_metrics_for_date(1, '2026-11-28')['resting_hr'] == 60
+            assert get_metrics_for_date(1, '2026-11-26') is None
+        conn.close()
+
     def test_home_shows_body_data_card_with_data(self, client_authenticated, isolate_db):
-        """有 Garmin 数据 → 「今日记录」里出现身体数据卡，且位于用药卡之前。"""
+        """首页只展示今天的数据，且身体数据卡位于用药卡之前。"""
         import sqlite3 as _sq
 
         from core.config import get_db_name
@@ -500,7 +513,7 @@ class TestTodayGarminCard:
         conn.execute(
             "INSERT INTO garmin_daily_metrics (user_id, date, resting_hr, hrv, sleep_minutes,"
             " deep_sleep_minutes, sleep_score, stress_avg, body_battery_high)"
-            " VALUES (?,?,?,?,?,?,?,?,?)", (uid, '2026-11-25', 56, 25, 395, 116, 74, 40, 60))
+            " VALUES (?,?,?,?,?,?,?,?,?)", (uid, date.today().isoformat(), 56, 25, 395, 116, 74, 40, 60))
         conn.commit()
         conn.close()
         with patch('services.garmin_service.has_garmin_binding', return_value=False):
@@ -510,10 +523,54 @@ class TestTodayGarminCard:
         assert html.index('data-quick-card="garmin"') < html.index('data-quick-card="medication"'), \
             '身体数据卡应在用药卡之前'
 
-    def test_home_hides_body_data_card_without_data(self, client_authenticated, isolate_db):
-        """没同步过数据 → 完全没有身体数据卡。"""
+    def test_home_does_not_use_previous_day_when_today_is_empty(self, client_authenticated, isolate_db):
+        """今天没数据就显示空卡，不能拿最近一条昨天数据顶替。"""
+        import sqlite3 as _sq
+
+        from core.config import get_db_name
+        conn = _sq.connect(get_db_name())
+        uid = conn.execute("SELECT id FROM app_users WHERE username = '_test'").fetchone()[0]
+        conn.execute(
+            "INSERT INTO garmin_daily_metrics (user_id, date, resting_hr) VALUES (?, '2000-01-01', 56)", (uid,))
+        conn.commit()
+        conn.close()
         html = client_authenticated.get('/').get_data(as_text=True)
-        assert '昨晚睡眠' not in html
+        assert 'data-quick-card="garmin"' in html
+        assert '暂无身体数据' in html
+        assert f'{date.today().isoformat()[5:]} 数据' in html
+        assert '静息心率 56bpm' not in html
+
+    def test_day_overview_garmin_follows_requested_date(self, client_authenticated, isolate_db):
+        """前一天/后一天各自返回当天指标；缺失日期返回 None。"""
+        import sqlite3 as _sq
+
+        from core.config import get_db_name
+        conn = _sq.connect(get_db_name())
+        uid = conn.execute("SELECT id FROM app_users WHERE username = '_test'").fetchone()[0]
+        conn.executemany(
+            "INSERT INTO garmin_daily_metrics (user_id, date, resting_hr, hrv, sleep_minutes,"
+            " deep_sleep_minutes, sleep_score, stress_avg, body_battery_high)"
+            " VALUES (?,?,?,?,?,?,?,?,?)", [
+                (uid, '2026-11-27', 56, 25, 395, 116, 74, 40, 60),
+                (uid, '2026-11-28', 60, 30, 420, 120, 80, 35, 70),
+            ])
+        conn.commit()
+        conn.close()
+
+        previous = client_authenticated.get('/api/day_overview?date=2026-11-27').get_json()
+        current = client_authenticated.get('/api/day_overview?date=2026-11-28').get_json()
+        missing = client_authenticated.get('/api/day_overview?date=2026-11-26').get_json()
+        assert previous['garmin']['date'] == '2026-11-27'
+        assert previous['garmin']['resting_hr'] == 56
+        assert current['garmin']['date'] == '2026-11-28'
+        assert current['garmin']['resting_hr'] == 60
+        assert missing['garmin'] is None
+
+    def test_home_hides_body_data_card_without_data(self, client_authenticated, isolate_db):
+        """未绑定且没有任何历史数据 → 不显示身体数据卡。"""
+        with patch('services.garmin_service.has_garmin_binding', return_value=False):
+            html = client_authenticated.get('/').get_data(as_text=True)
+        assert 'data-quick-card="garmin"' not in html
 
 
 class TestGarminMetricRegressions:

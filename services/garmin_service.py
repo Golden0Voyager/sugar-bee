@@ -431,12 +431,43 @@ def get_latest_metrics_badge(user_id):
     return " · ".join(parts) or None
 
 
-def get_latest_metrics_full(user_id):
-    """首页「今日记录」手表卡数据：最新已同步一天的完整生理指标。
+def _metrics_from_row(row):
+    """把 Garmin 指标查询行转成首页/日概览共用的字典。"""
+    if not row:
+        return None
+    keys = ('date', 'resting_hr', 'hrv', 'sleep_minutes', 'deep_sleep_minutes',
+            'light_sleep_minutes', 'rem_sleep_minutes', 'awake_minutes', 'sleep_score',
+            'stress_avg', 'body_battery_high', 'body_battery_low', 'spo2_avg')
+    data = dict(zip(keys, row, strict=True))
+    data['sleep_hours'] = round(data['sleep_minutes'] / 60, 1) if data['sleep_minutes'] else None
+    return data
 
-    返回 dict（date + 各指标 + sleep_hours）或 None（没同步过）。
-    只读一条，不发网络请求；睡眠行（date=D）是 D 晚到 D+1 早的完整一晚。
-    """
+
+def get_metrics_for_date(user_id, date_str):
+    """「今日记录」身体数据卡：只返回指定日期的指标，不回退到其他日期。"""
+    conn = get_raw_conn()
+    try:
+        c = conn.cursor()
+        c.execute(
+            "SELECT date, resting_hr, hrv, sleep_minutes, deep_sleep_minutes,"
+            " light_sleep_minutes, rem_sleep_minutes, awake_minutes, sleep_score,"
+            " stress_avg, body_battery_high, body_battery_low, spo2_avg"
+            " FROM garmin_daily_metrics WHERE user_id = ? AND date = ?"
+            " AND (resting_hr IS NOT NULL OR hrv IS NOT NULL OR sleep_minutes IS NOT NULL"
+            " OR deep_sleep_minutes IS NOT NULL OR light_sleep_minutes IS NOT NULL"
+            " OR rem_sleep_minutes IS NOT NULL OR awake_minutes IS NOT NULL"
+            " OR sleep_score IS NOT NULL OR stress_avg IS NOT NULL"
+            " OR body_battery_high IS NOT NULL OR body_battery_low IS NOT NULL OR spo2_avg IS NOT NULL)"
+            " LIMIT 1",
+            (user_id, date_str))
+        row = c.fetchone()
+    finally:
+        put_raw_conn(conn)
+    return _metrics_from_row(row)
+
+
+def get_latest_metrics_full(user_id):
+    """最新有数据的一天，供判断用户是否有 Garmin 历史数据。"""
     conn = get_raw_conn()
     try:
         c = conn.cursor()
@@ -455,14 +486,7 @@ def get_latest_metrics_full(user_id):
         row = c.fetchone()
     finally:
         put_raw_conn(conn)
-    if not row:
-        return None
-    keys = ('date', 'resting_hr', 'hrv', 'sleep_minutes', 'deep_sleep_minutes',
-            'light_sleep_minutes', 'rem_sleep_minutes', 'awake_minutes', 'sleep_score',
-            'stress_avg', 'body_battery_high', 'body_battery_low', 'spo2_avg')
-    data = dict(zip(keys, row, strict=True))
-    data['sleep_hours'] = round(data['sleep_minutes'] / 60, 1) if data['sleep_minutes'] else None
-    return data
+    return _metrics_from_row(row)
 
 
 def sync_all_bindings(days=None):

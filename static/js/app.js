@@ -703,6 +703,32 @@
         el.innerHTML = h;
     }
 
+    function _renderGarminItem(garmin, dateStr) {
+        const card = document.querySelector('[data-quick-card="garmin"] > .p-2');
+        const el = document.getElementById('overview-garmin-content');
+        if (!card || !el) return;
+        const dateEl = card.querySelector('[data-garmin-date]');
+        const day = (garmin && garmin.date) || dateStr || '';
+        if (dateEl) dateEl.textContent = day ? `${day.slice(5)} 数据` : '';
+        if (!garmin) {
+            el.innerHTML = '<div class="text-muted small">暂无身体数据</div>';
+            return;
+        }
+        let h = '<div style="font-size:0.85rem;" class="text-muted">';
+        if (garmin.sleep_hours) {
+            const deep = garmin.deep_sleep_minutes ? `（深睡 ${(Math.round(garmin.deep_sleep_minutes / 6) / 10).toFixed(1)} 小时）` : '';
+            h += `<div>😴 昨晚睡眠 ${garmin.sleep_hours} 小时${deep}</div>`;
+        }
+        if (garmin.sleep_score !== null && garmin.sleep_score !== undefined) h += `<div>⭐ 睡眠分 ${garmin.sleep_score}</div>`;
+        if (garmin.resting_hr !== null && garmin.resting_hr !== undefined) h += `<div>💓 静息心率 ${garmin.resting_hr}bpm</div>`;
+        if (garmin.hrv !== null && garmin.hrv !== undefined) h += `<div>📈 HRV ${garmin.hrv}ms</div>`;
+        if (garmin.stress_avg !== null && garmin.stress_avg !== undefined) h += `<div>😰 压力 ${garmin.stress_avg}</div>`;
+        if (garmin.body_battery_high !== null && garmin.body_battery_high !== undefined) h += `<div>🔋 身体电量 ${garmin.body_battery_high}</div>`;
+        if (garmin.spo2_avg !== null && garmin.spo2_avg !== undefined) h += `<div>🫁 血氧 ${garmin.spo2_avg}%</div>`;
+        h += '</div>';
+        el.innerHTML = h;
+    }
+
     function overviewCardNav(type, delta) {
         const items = window._ovData[type];
         if (!items || items.length <= 1) return;
@@ -877,7 +903,9 @@
         _rebuildCardHeader(wtCard, 'weight');
         _renderWeightItem();
 
-        // 身体数据卡由首屏 Garmin 数据驱动，不在日期概览刷新中重写。
+        // 身体数据与其他卡片一样跟随当前概览日期，无数据时明确留空。
+        _renderGarminItem(data.garmin, data.date);
+
         const medEl = document.querySelector('[data-quick-card="medication"] > .p-2');
         if (!medEl) return;
         const medStatus = data.med_status || {};
@@ -5444,25 +5472,65 @@
     let pcmChunks = [];
     let recordSampleRate = 16000;
     let recordTimer = null;
+    let recordClockTimer = null;
+    let recordStartedAt = 0;
     let isRecognizing = false;
     let isSpeechBusy = false;
     const MAX_RECORD_MS = 30 * 1000;
     const speechBtn = document.getElementById('speechBtn');
+    const speechBtnLabel = document.getElementById('speechBtnLabel');
+    const speechStatus = document.getElementById('speechStatus');
+    const speechStatusText = document.getElementById('speechStatusText');
+    const speechStatusHint = document.getElementById('speechStatusHint');
+    const speechElapsed = document.getElementById('speechElapsed');
     const aiInput = document.getElementById('aiInput');
 
+    function clearRecordingClock() {
+        if (recordClockTimer) { clearInterval(recordClockTimer); recordClockTimer = null; }
+        recordStartedAt = 0;
+    }
+
+    function updateRecordingElapsed() {
+        if (!isRecognizing) return;
+        const elapsed = Math.min(30, Math.floor((Date.now() - recordStartedAt) / 1000));
+        speechElapsed.textContent = `00:${String(elapsed).padStart(2, '0')}`;
+    }
+
     function setSpeechBtnState(mode) {
-        // mode: 'idle' 麦克风 | 'starting' 正在开麦克风 | 'recording' 停止 | 'busy' 上传中
+        // 稳定的颜色、文字和计时比跳动图标更清楚；录音状态不再使用缩放/心跳动画。
+        // mode: 'idle' 麦克风 | 'starting' 正在开麦克风 | 'recording' 停止 | 'busy' 识别中
         isRecognizing = mode === 'recording';
         isSpeechBusy = mode === 'starting' || mode === 'busy';
+        clearRecordingClock();
         speechBtn.disabled = isSpeechBusy;
-        speechBtn.classList.toggle('active', isRecognizing);
-        speechBtn.classList.toggle('beat-animation', isRecognizing);
+        speechBtn.dataset.state = mode;
+        speechStatus.dataset.state = mode;
+        speechElapsed.textContent = '';
+        const labels = { idle: '语音', starting: '开启中', recording: '停止', busy: '识别中' };
+        const titles = {
+            idle: '开始语音输入', starting: '正在打开麦克风',
+            recording: '停止录音并开始识别', busy: '正在识别语音'
+        };
+        speechBtnLabel.textContent = labels[mode];
+        speechBtn.title = titles[mode];
+        speechBtn.setAttribute('aria-label', titles[mode]);
+        speechStatus.classList.toggle('d-none', mode === 'idle');
+
         if (isRecognizing) {
-            speechBtn.innerHTML = '<i class="bi bi-stop-circle-fill"></i>';
+            speechBtn.innerHTML = '<i class="bi bi-stop-fill" aria-hidden="true"></i>';
+            speechStatusText.textContent = '● 录音中';
+            speechStatusHint.textContent = '，说完点“停止”';
+            recordStartedAt = Date.now();
+            updateRecordingElapsed();
+            recordClockTimer = setInterval(updateRecordingElapsed, 1000);
         } else if (isSpeechBusy) {
-            speechBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+            speechBtn.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>';
+            speechStatusText.textContent = mode === 'starting' ? '正在打开麦克风' : '正在识别';
+            speechStatusHint.textContent = '，请稍候…';
         } else {
-            speechBtn.innerHTML = '<i class="bi bi-mic-fill"></i>';
+            speechBtn.innerHTML = '<i class="bi bi-mic-fill" aria-hidden="true"></i>';
+            speechStatusText.textContent = '';
+            speechStatusHint.textContent = '';
         }
     }
 
