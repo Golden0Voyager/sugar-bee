@@ -317,6 +317,7 @@ def index():
             get_latest_metrics_badge,
             get_latest_metrics_full,
             get_metrics_for_date,
+            get_metrics_sync_status,
             has_garmin_binding,
         )
         is_garmin_user = has_garmin_binding(current_user_id)
@@ -326,11 +327,19 @@ def index():
             with contextlib.suppress(Exception):
                 stats['latest_analysis']['garmin_badge'] = get_latest_metrics_badge(current_user_id)
 
-        # 4.2 身体数据卡严格跟随首页当天；历史只用于判断空数据时是否保留卡片。
+        # 4.2 空运动卡只补充“最近一次”入口，不并入当天次数或时长。
+        stats['recent_exercise'] = None
+        if not stats.get('today_exercise'):
+            with contextlib.suppress(Exception):
+                from services.overview_service import get_recent_exercise
+                stats['recent_exercise'] = get_recent_exercise(current_user_id, stats['today_str'])
+
+        # 4.3 身体数据卡严格跟随首页当天；空数据要区分等待、失败与确实没有。
         with contextlib.suppress(Exception):
             stats['today_garmin'] = get_metrics_for_date(current_user_id, stats['today_str'])
             stats['has_garmin_history'] = bool(
                 stats['today_garmin'] or get_latest_metrics_full(current_user_id))
+            stats['garmin_sync_status'] = get_metrics_sync_status(current_user_id, stats['today_str'])
 
         # P1b：页面 JS 拆到版本化静态文件后，数据统一经 window.__BOOT__ 传入。
         # slotPredictions 原来在模板里用 Jinja 循环拼 JS 对象字面量，服务端直接

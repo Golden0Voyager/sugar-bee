@@ -296,14 +296,52 @@ def _ignore_metric_failure():
         pass
 
 
-def sync_daily_metrics(user_id, days=14, backfill=False):
-    """拉取近 N 天 Garmin 每日生理指标（静息心率/HRV/睡眠/压力/身体电量/血氧）
-    并逐日 upsert 进 garmin_daily_metrics。
+def _record_metrics_sync_status(user_id, status, error=None, *, attempt=False, success=False):
+    """持久化同步结果；状态记录失败不能反过来中断 Garmin 数据同步。"""
+    conn = None
+    try:
+        conn = get_raw_conn()
+        c = conn.cursor()
+        c.execute("""
+            INSERT INTO garmin_sync_states
+                (user_id, status, last_attempt_at, last_success_at, last_error, updated_at)
+            VALUES (?, ?, CURRENT_TIMESTAMP,
+                    CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE NULL END, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(user_id) DO UPDATE SET
+                status=excluded.status,
+                last_attempt_at=CASE WHEN ? THEN CURRENT_TIMESTAMP
+                                     ELSE garmin_sync_states.last_attempt_at END,
+                last_success_at=CASE WHEN ? THEN CURRENT_TIMESTAMP
+                                     ELSE garmin_sync_states.last_success_at END,
+                last_error=excluded.last_error,
+                updated_at=CURRENT_TIMESTAMP
+        """, (user_id, status, bool(success), str(error or '')[:300] or None,
+              bool(attempt), bool(success)))
+        conn.commit()
+    except Exception:
+        if conn:
+            with contextlib.suppress(Exception):
+                conn.rollback()
+    finally:
+        if conn:
+            put_raw_conn(conn)
 
-    - 增量（默认）：从库里该用户已同步的最后一天开始，避免重复请求；
-      backfill=True 时按 days 全窗口重拉（幂等），用于修复旧数据/补历史
+
+def sync_daily_metrics(user_id, days=14, backfill=False):
+    """同步身体数据并记录结果，登录失败也会留下可展示的重试状态。"""
+    _record_metrics_sync_status(user_id, 'syncing', attempt=True)
+    try:
+        return _sync_daily_metrics(user_id, days=days, backfill=backfill)
+    except Exception as exc:
+        _record_metrics_sync_status(user_id, 'failed', exc)
+        raise
+
+
+def _sync_daily_metrics(user_id, days=14, backfill=False):
+    """拉取近 N 天 Garmin 每日生理指标并逐日 upsert。
+
+    - 增量从最后已同步的一天重拉；backfill=True 时重拉完整窗口
     - 单个指标失败置 None，整天全败才计入 failed，不阻塞活动同步
-    - 返回 {'synced': n, 'failed': k, 'from': date, 'to': date}
     """
     with _no_proxy():
         client = _get_client(user_id)
@@ -320,8 +358,6 @@ def sync_daily_metrics(user_id, days=14, backfill=False):
             with contextlib.suppress(ValueError):
                 last_day = _date.fromisoformat(str(last_synced)[:10])
                 if last_day > start_date:
-                    # 从最后已同步那天本身重拉（upsert 幂等）：保证 GARMIN_SYNC_TODAY
-                    # 强制同步过的当天不完整数据，次日会被正常刷新
                     start_date = last_day
 
         synced = failed = 0
@@ -329,7 +365,6 @@ def sync_daily_metrics(user_id, days=14, backfill=False):
         while day <= end_date:
             day_str = day.isoformat()
             if day_str == end_date.isoformat() and not os.environ.get('GARMIN_SYNC_TODAY'):
-                # 当天未结束，睡眠/压力等日汇总尚不完整，跳过（次日补）
                 day += timedelta(days=1)
                 continue
             day_values = {}
@@ -337,7 +372,6 @@ def sync_daily_metrics(user_id, days=14, backfill=False):
                 rhr_raw = client.get_rhr_day(day_str)
                 rhr_list = _deep_get(rhr_raw, 'WELLNESS_RESTING_HEART_RATE')
                 if isinstance(rhr_list, list):
-                    # 列表里找当天的那个点（通常只有一个）
                     item = next((x for x in rhr_list
                                  if isinstance(x, dict) and x.get('calendarDate') == day_str), None)
                     if item is None:
@@ -392,6 +426,9 @@ def sync_daily_metrics(user_id, days=14, backfill=False):
                 failed += 1
             day += timedelta(days=1)
         conn.commit()
+        status = 'failed' if failed and not synced else ('partial' if failed else 'success')
+        error = f'{failed} 天未获取到身体数据' if failed else None
+        _record_metrics_sync_status(user_id, status, error, success=synced > 0)
         return {'synced': synced, 'failed': failed,
                 'from': start_date.isoformat(), 'to': end_date.isoformat()}
     except GarminConnectTooManyRequestsError:
@@ -402,6 +439,46 @@ def sync_daily_metrics(user_id, days=14, backfill=False):
         raise
     finally:
         put_raw_conn(conn)
+
+
+def get_metrics_sync_status(user_id, date_str):
+    """给身体数据空卡提供明确状态，不向浏览器暴露上游异常原文。"""
+    state = {'status': 'never', 'last_attempt_at': None, 'last_success_at': None}
+    conn = None
+    try:
+        conn = get_raw_conn()
+        c = conn.cursor()
+        c.execute("""
+            SELECT status, last_attempt_at, last_success_at
+            FROM garmin_sync_states WHERE user_id = ?
+        """, (user_id,))
+        row = c.fetchone()
+        if row:
+            state = {'status': row[0], 'last_attempt_at': row[1], 'last_success_at': row[2]}
+    except Exception:
+        pass
+    finally:
+        if conn:
+            put_raw_conn(conn)
+
+    today_str = app_today().isoformat()
+    last_success = str(state.get('last_success_at') or '').replace('T', ' ')
+    last_attempt_day = str(state.get('last_attempt_at') or '')[:10]
+    if date_str != today_str:
+        empty_message = '这一天没有身体数据'
+    elif state['status'] == 'syncing':
+        empty_message = '正在同步，请稍候'
+    elif state['status'] in ('failed', 'partial') and last_attempt_day == today_str:
+        empty_message = '同步失败，请稍后重试'
+    elif not os.environ.get('GARMIN_SYNC_TODAY') or last_attempt_day != today_str:
+        empty_message = '等待今天同步'
+    else:
+        empty_message = '今天暂无身体数据'
+
+    last_sync_label = ''
+    if last_success:
+        last_sync_label = f"最近同步 {last_success[5:16]}"
+    return {**state, 'empty_message': empty_message, 'last_sync_label': last_sync_label}
 
 
 def get_latest_metrics_badge(user_id):

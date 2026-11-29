@@ -137,6 +137,72 @@ def compact_med_summary(text):
     return f"{label} · {adherence}" if adherence else label
 
 
+def _long_term_baseline_bullets(c, user_id):
+    """最近一次体检异常项和同日全部骨密度部位，作为历史基线喂给 AI。
+
+    这些低频检查不受日常统计窗口限制。各自独立容错，避免旧库缺表或查询失败
+    影响整份综合分析；旧测试的固定查询序列也不会因此错位。
+    """
+    bullets = []
+    try:
+        c.execute("""
+            SELECT r.checkup_date, i.name, i.value, i.unit, i.ref_range, i.status
+            FROM checkup_reports r
+            JOIN checkup_items i ON i.report_id = r.id AND i.user_id = r.user_id
+            WHERE r.user_id = ? AND i.status <> 'normal'
+              AND r.id = (
+                  SELECT id FROM checkup_reports WHERE user_id = ?
+                  ORDER BY checkup_date DESC, id DESC LIMIT 1
+              )
+            ORDER BY i.id
+        """, (user_id, user_id))
+        rows = c.fetchall()
+        if rows:
+            checkup_date = str(rows[0][0] or '日期未知')[:10]
+            bullets.append(f"最近体检（{checkup_date}）异常指标：")
+            for row in rows[:20]:
+                _, name, value, unit, ref_range, status = row
+                detail = f"- {name or '未命名指标'}：{value or '未记录'}{unit or ''}"
+                if ref_range:
+                    detail += f"（参考范围 {ref_range}）"
+                if status:
+                    detail += f"，标记 {status}"
+                bullets.append(detail)
+            if len(rows) > 20:
+                bullets.append(f"- 另有 {len(rows) - 20} 项异常未逐条列出")
+    except Exception:
+        pass
+
+    try:
+        c.execute("""
+            SELECT measure_date, site, t_score, bmd
+            FROM bone_density_records
+            WHERE user_id = ? AND measure_date = (
+                SELECT MAX(measure_date) FROM bone_density_records WHERE user_id = ?
+            )
+            ORDER BY id
+        """, (user_id, user_id))
+        rows = c.fetchall()
+        if rows:
+            from bone_density import grade_t
+
+            measure_date = str(rows[0][0] or '日期未知')[:10]
+            bullets.append(f"最近骨密度检查（{measure_date}，同日全部部位）：")
+            for _, site, t_score, bmd in rows:
+                detail = f"- {site or '未注明部位'}"
+                grade = grade_t(t_score)
+                if grade:
+                    detail += f"：T 值 {float(t_score):.1f}，{grade['label']}"
+                elif t_score not in (None, ''):
+                    detail += f"：T 值 {t_score}"
+                if bmd not in (None, ''):
+                    detail += f"，BMD {bmd} g/cm²"
+                bullets.append(detail)
+    except Exception:
+        pass
+    return bullets
+
+
 def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
     """
     生成综合健康分析
@@ -551,8 +617,10 @@ def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
             if cur_spo2 is not None:
                 garmin_bullets.append(f"- 血氧：平均 {cur_spo2:.0f}%")
 
+        # 低频检查是历史基线，不属于上面的日常记录窗口；放在固定查询之后执行。
+        baseline_bullets = _long_term_baseline_bullets(c, user_id)
+
         # AI 提示词：喂真实统计结果，要求固定骨架，禁止编造
-        # TODO: 睡眠数据目前未在数据库中存储，未来可新增 sleep_records 表或 records 睡眠列后接入
         glucose_on = settings.is_glucose_module_enabled(user_id)
         adherence_line = f"- 服药依从性: {adherence_summary}（按计划应服 {adherence_expected} 次，实服 {adherence_taken} 次）" if adherence_summary else ""
         if glucose_on:
@@ -577,7 +645,8 @@ def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
                 *prev_bullets,
                 "## 8. 生理指标（Garmin 手表）",
                 *(garmin_bullets or ["- 未绑定 Garmin 或无同步数据"]),
-                "## 9. 用户",
+                *(["## 9. 体检与骨密度基线（最近一次，不受上述天数限制）", *baseline_bullets] if baseline_bullets else []),
+                "## 10. 用户" if baseline_bullets else "## 9. 用户",
                 *( ["- " + " · ".join(user_bullets)] if user_bullets else ["- 性别年龄未知"] ),
             ])
         else:
@@ -603,6 +672,8 @@ def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
                 available_sections.append(("与上一周期对比", prev_bullets))
             if garmin_bullets:
                 available_sections.append(("生理指标（Garmin 手表）", garmin_bullets))
+            if baseline_bullets:
+                available_sections.append(("体检与骨密度基线（最近一次，不受上述天数限制）", baseline_bullets))
             numbered = []
             for i, (name, bullets) in enumerate(available_sections, start=1):
                 numbered.append(f"## {i}. {name}")
@@ -613,6 +684,7 @@ def generate_health_analysis(db, user_id=1, is_auto=False, days=7):
 - 只依据这些数据下结论；没给出的信息不要编造；数据量很少时明确说「记录少，仅供参考」
 - 不要写「我仔细审阅了您的全部记录」这类与事实不符的话——你只看到了下面这份摘要
 - 长期用药只是背景；「临时用药与近期新增」才是要重点评估的变化——逐条看相互作用和是否需要复诊
+- 体检与骨密度基线是更早的检查结果，只能说「既往／上次检查」，不得描述为近 {days} 天新发生，也不得自行下诊断
 - 说人话：面向老年人，短句，不堆专业术语
 
 {data_sections}

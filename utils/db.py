@@ -784,6 +784,18 @@ def _init_db_postgres():
             )
         ''')
 
+        # 身体数据同步状态独立于绑定表：旧版单用户配置也能记录失败与最近成功时间
+        c.execute(f'''
+            CREATE TABLE IF NOT EXISTS garmin_sync_states (
+                user_id INTEGER PRIMARY KEY,
+                status TEXT NOT NULL,
+                last_attempt_at {timestamp_type()},
+                last_success_at {timestamp_type()},
+                last_error TEXT,
+                updated_at {timestamp_type()} {current_timestamp_default()}
+            )
+        ''')
+
         c.execute(f'''
             CREATE TABLE IF NOT EXISTS user_profiles (
                 user_id INTEGER PRIMARY KEY REFERENCES app_users(id),
@@ -1138,6 +1150,15 @@ def _init_db_sqlite():
             email TEXT NOT NULL,
             is_cn BOOLEAN DEFAULT 0,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP)''')
+
+        # 身体数据同步状态独立于绑定表：旧版单用户配置也能记录失败与最近成功时间
+        c.execute('''CREATE TABLE IF NOT EXISTS garmin_sync_states (
+            user_id INTEGER PRIMARY KEY,
+            status TEXT NOT NULL,
+            last_attempt_at DATETIME,
+            last_success_at DATETIME,
+            last_error TEXT,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)''')
 
         # 用户档案表
         c.execute('''CREATE TABLE IF NOT EXISTS user_profiles (

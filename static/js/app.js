@@ -644,7 +644,17 @@
         if (!el) return;
         const items = window._ovData.exercise;
         const idx = window._ovIdx.exercise;
-        if (!items.length) { el.innerHTML = '<div class="text-muted small">暂无运动记录</div>'; return; }
+        if (!items.length) {
+            const recent = window._ovData.recentExercise;
+            let empty = '<div class="text-muted small">这一天没有运动记录</div>';
+            if (recent && recent.date) {
+                const notes = recent.notes && recent.notes !== recent.type ? ` · ${escapeHtml(recent.notes)}` : '';
+                empty += `<div class="small text-muted mt-2">最近一次：${escapeHtml(recent.date.slice(5))} ${escapeHtml(recent.type || '运动')}${notes}</div>
+                    <button type="button" class="btn btn-link btn-sm p-0 mt-1" data-date="${escapeHtml(recent.date)}" onclick="refreshOverview(this.dataset.date)">查看那天</button>`;
+            }
+            el.innerHTML = empty;
+            return;
+        }
         const e = items[idx];
         const isStrength = !!e.total_sets;
         const rawName = (e.notes && e.notes !== e.type) ? ` · ${escapeHtml(e.notes)}` : '';
@@ -703,15 +713,20 @@
         el.innerHTML = h;
     }
 
-    function _renderGarminItem(garmin, dateStr) {
+    function _renderGarminItem(garmin, dateStr, syncStatus = {}) {
         const card = document.querySelector('[data-quick-card="garmin"] > .p-2');
         const el = document.getElementById('overview-garmin-content');
         if (!card || !el) return;
         const dateEl = card.querySelector('[data-garmin-date]');
         const day = (garmin && garmin.date) || dateStr || '';
         if (dateEl) dateEl.textContent = day ? `${day.slice(5)} 数据` : '';
+        const syncLabel = syncStatus.last_sync_label
+            ? `<div class="mt-2" style="font-size:0.7rem;color:#8b8b8b;">${escapeHtml(syncStatus.last_sync_label)}</div>` : '';
         if (!garmin) {
-            el.innerHTML = '<div class="text-muted small">暂无身体数据</div>';
+            const message = syncStatus.empty_message || '这一天没有身体数据';
+            const canRetry = dateStr === todayStr && ['failed', 'partial'].includes(syncStatus.status);
+            el.innerHTML = `<div class="text-muted small">${escapeHtml(message)}</div>
+                ${canRetry ? '<button type="button" class="btn btn-link btn-sm p-0 mt-1" onclick="syncGarmin()">立即重试</button>' : ''}${syncLabel}`;
             return;
         }
         let h = '<div style="font-size:0.85rem;" class="text-muted">';
@@ -725,7 +740,7 @@
         if (garmin.stress_avg !== null && garmin.stress_avg !== undefined) h += `<div>😰 压力 ${garmin.stress_avg}</div>`;
         if (garmin.body_battery_high !== null && garmin.body_battery_high !== undefined) h += `<div>🔋 身体电量 ${garmin.body_battery_high}</div>`;
         if (garmin.spo2_avg !== null && garmin.spo2_avg !== undefined) h += `<div>🫁 血氧 ${garmin.spo2_avg}%</div>`;
-        h += '</div>';
+        h += `</div>${syncLabel}`;
         el.innerHTML = h;
     }
 
@@ -885,6 +900,7 @@
         // 存储数组数据到全局状态，用于箭头切换
         window._ovData = {
             exercise: data.exercises || (data.exercise ? [data.exercise] : []),
+            recentExercise: data.recent_exercise || null,
             bp: data.bps || (data.bp ? [data.bp] : []),
             weight: data.weights || (data.weight ? [data.weight] : [])
         };
@@ -903,8 +919,8 @@
         _rebuildCardHeader(wtCard, 'weight');
         _renderWeightItem();
 
-        // 身体数据与其他卡片一样跟随当前概览日期，无数据时明确留空。
-        _renderGarminItem(data.garmin, data.date);
+        // 身体数据与其他卡片一样跟随当前概览日期，无数据时说明同步状态。
+        _renderGarminItem(data.garmin, data.date, data.garmin_sync_status || {});
 
         const medEl = document.querySelector('[data-quick-card="medication"] > .p-2');
         if (!medEl) return;
@@ -9318,4 +9334,118 @@
             bc.postMessage({ action: 'reload' });
             location.reload();
         }
+    }
+
+
+    // 每周健康简报：纯记录统计，与 AI 综合分析互不影响。
+    function weeklyComparison(text) {
+        return `<div class="small text-muted mt-1">前 7 天：${escapeHtml(text)}</div>`;
+    }
+
+    function weeklyMetricCard(icon, title, main, comparison = '') {
+        return `<div class="col-md-6">
+            <section class="h-100 rounded-3 border p-3 bg-light">
+                <h6 class="fw-semibold mb-2">${escapeHtml(icon)} ${escapeHtml(title)}</h6>
+                <div class="small">${main}</div>${comparison}
+            </section>
+        </div>`;
+    }
+
+    function renderWeeklyReport(summary) {
+        const s = summary.sections || {};
+        const previous = summary.previous_sections || {};
+        const cards = [];
+        if (s.glucose) {
+            const g = s.glucose;
+            const main = g.count
+                ? `实测 ${g.count} 次，平均 <strong>${escapeHtml(g.average)} mmol/L</strong><br>` +
+                  (g.compliance === null ? '暂无手工测量达标率（不是 0%）' : `手工测量达标 <strong>${g.compliant_count}/${g.manual_count}（${g.compliance}%）</strong>`) +
+                  (g.cgm_count ? `<br>含 CGM 读数 ${g.cgm_count} 次` : '')
+                : '<span class="text-muted">本周没有血糖实测记录</span>';
+            const old = previous.glucose;
+            cards.push(weeklyMetricCard('🩸', '血糖', main,
+                old && old.count ? weeklyComparison(`${old.count} 次，平均 ${old.average} mmol/L`) : ''));
+        }
+        if (s.blood_pressure) {
+            const b = s.blood_pressure;
+            const main = b.count
+                ? `记录 ${b.count} 次，平均 <strong>${b.average_systolic}/${b.average_diastolic} mmHg</strong>` +
+                  (b.average_pulse === null ? '' : `<br>平均心率 ${b.average_pulse} 次/分`)
+                : '<span class="text-muted">本周没有血压记录</span>';
+            const old = previous.blood_pressure;
+            cards.push(weeklyMetricCard('❤️', '血压', main,
+                old && old.count ? weeklyComparison(`${old.count} 次，平均 ${old.average_systolic}/${old.average_diastolic} mmHg`) : ''));
+        }
+        if (s.medication) {
+            const m = s.medication;
+            const main = !m.plan_count ? '<span class="text-muted">当前没有启用的用药方案</span>'
+                : !m.expected ? `在用方案 ${m.plan_count} 项，本周没有应服剂量`
+                : `应服 ${m.expected} 次，已标记服用 <strong>${m.taken} 次（${m.rate}%）</strong><br><span class="text-muted">未标记不等于漏服，请补核记录</span>`;
+            const old = previous.medication;
+            cards.push(weeklyMetricCard('💊', '用药', main,
+                old && old.expected ? weeklyComparison(`应服 ${old.expected} 次，已标记 ${old.taken} 次`) : ''));
+        }
+        if (s.exercise) {
+            const e = s.exercise;
+            const main = e.count
+                ? `运动 <strong>${e.count} 次，共 ${e.minutes} 分钟</strong><br>分布在 ${e.active_days} 天，总距离 ${e.distance} km`
+                : '<span class="text-muted">本周没有运动记录</span>';
+            const old = previous.exercise;
+            cards.push(weeklyMetricCard('🏃', '运动', main,
+                old && old.count ? weeklyComparison(`${old.count} 次，共 ${old.minutes} 分钟`) : ''));
+        }
+        if (s.sleep) {
+            const sleep = s.sleep;
+            const main = sleep.nights
+                ? `同步 ${sleep.nights} 晚，平均 <strong>${sleep.average_hours} 小时</strong><br>不足 6 小时 ${sleep.short_nights} 晚`
+                : '<span class="text-muted">本周没有手表睡眠数据</span>';
+            const old = previous.sleep;
+            cards.push(weeklyMetricCard('😴', '睡眠', main,
+                old && old.nights ? weeklyComparison(`${old.nights} 晚，平均 ${old.average_hours} 小时`) : ''));
+        }
+        if (s.weight) {
+            const w = s.weight;
+            const main = w.count
+                ? `记录 ${w.count} 次，最近 <strong>${w.latest} kg</strong><br>${escapeHtml(w.latest_date)}${w.bmi === null ? '' : ` · BMI ${w.bmi}`}`
+                : '<span class="text-muted">本周没有体重记录</span>';
+            const old = previous.weight;
+            cards.push(weeklyMetricCard('⚖️', '体重', main,
+                old && old.count ? weeklyComparison(`前 7 天末 ${old.latest} kg`) : ''));
+        }
+        const c = summary.completeness;
+        const notes = (summary.attention || []).map(note => `<li class="mb-2">${escapeHtml(note)}</li>`).join('');
+        return `<div class="alert alert-warning-subtle border rounded-3 py-3">
+                <strong>记录完整度：${c.recorded_days} / 7 天（${c.rate}%）</strong>
+                <div class="small text-muted mt-1">这里指“有任意记录的天数”，不代表每个项目都测全了。</div>
+            </div>
+            <div class="row g-3">${cards.join('')}</div>
+            <section class="mt-3 p-3 border rounded-3">
+                <h6 class="fw-semibold">🔎 本周关注变化</h6>
+                <ul class="small mb-0 ps-3">${notes}</ul>
+            </section>
+            <p class="small text-muted mt-3 mb-0">${escapeHtml(summary.disclaimer)}</p>`;
+    }
+
+    async function openWeeklyReport() {
+        const modal = document.getElementById('weeklyReportModal');
+        const body = document.getElementById('weeklyReportBody');
+        const download = document.getElementById('weeklyReportDownload');
+        if (!modal || !body) return;
+        download.disabled = true;
+        body.innerHTML = '<div class="text-center text-muted py-5">正在整理本周记录…</div>';
+        bootstrap.Modal.getOrCreateInstance(modal).show();
+        const response = await apiCall('/api/weekly_report', { method: 'GET' }, {
+            showLoading: false,
+            onError: error => { body.innerHTML = `<div class="alert alert-danger mb-0">${escapeHtml(error.message || '加载失败')}</div>`; }
+        });
+        if (!response || !response.data) return;
+        const summary = response.data;
+        document.getElementById('weeklyReportPeriod').textContent =
+            `${summary.user.display_name} · ${summary.period.start} 至 ${summary.period.end}`;
+        body.innerHTML = renderWeeklyReport(summary);
+        download.disabled = false;
+    }
+
+    function downloadWeeklyReport() {
+        window.location.href = '/api/weekly_report.pdf';
     }

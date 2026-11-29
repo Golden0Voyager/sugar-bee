@@ -1,8 +1,9 @@
 import contextlib
 import json
 import traceback
+from io import BytesIO
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, send_file
 
 from services import (
     compact_med_summary,
@@ -92,3 +93,40 @@ def get_health_analyses():
         return jsonify(analyses)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@bp_health.route('/api/weekly_report', methods=['GET'])
+@login_required
+def weekly_report():
+    """当前登录用户本人的最近 7 天简报，不依赖 AI。"""
+    try:
+        from services.weekly_service import build_weekly_summary
+
+        summary = build_weekly_summary(get_db(), user_manager.get_current_user_id())
+        return api_success(data=summary)
+    except Exception:
+        traceback.print_exc()
+        return api_error('生成每周简报失败，请稍后重试', status_code=500, error_type='weekly_report_failed')
+
+
+@bp_health.route('/api/weekly_report.pdf', methods=['GET'])
+@login_required
+def weekly_report_pdf():
+    """与弹窗共用同一份统计结果，以附件下载，禁止共享缓存。"""
+    try:
+        from services.weekly_pdf import build_weekly_pdf
+        from services.weekly_service import build_weekly_summary
+
+        summary = build_weekly_summary(get_db(), user_manager.get_current_user_id())
+        pdf = build_weekly_pdf(summary)
+        response = send_file(
+            BytesIO(pdf), mimetype='application/pdf', as_attachment=True,
+            download_name=f"weekly-health-{summary['period']['end']}.pdf",
+            max_age=0,
+        )
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+        response.headers['Pragma'] = 'no-cache'
+        return response
+    except Exception:
+        traceback.print_exc()
+        return api_error('导出每周简报失败，请稍后重试', status_code=500, error_type='weekly_report_failed')
