@@ -31,7 +31,14 @@ CREATE TABLE IF NOT EXISTS garmin_daily_metrics (
     body_battery_low INTEGER,
     spo2_avg INTEGER,
     synced_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (user_id, date))
+    UNIQUE (user_id, date));
+CREATE TABLE IF NOT EXISTS garmin_sync_states (
+    user_id INTEGER PRIMARY KEY,
+    status TEXT NOT NULL,
+    last_attempt_at DATETIME,
+    last_success_at DATETIME,
+    last_error TEXT,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP);
 """
 
 
@@ -91,7 +98,7 @@ class NoStressClient(FakeClient):
 
 def make_conn(seed_rows=()):
     conn = sqlite3.connect(':memory:')
-    conn.execute(SCHEMA)
+    conn.executescript(SCHEMA)
     for r in seed_rows:
         conn.execute(
             "INSERT INTO garmin_daily_metrics (user_id, date, resting_hr, hrv) VALUES (?,?,?,?)", r)
@@ -536,7 +543,7 @@ class TestTodayGarminCard:
         conn.close()
         html = client_authenticated.get('/').get_data(as_text=True)
         assert 'data-quick-card="garmin"' in html
-        assert '暂无身体数据' in html
+        assert '等待今天同步' in html or '今天暂无身体数据' in html
         assert f'{date.today().isoformat()[5:]} 数据' in html
         assert '静息心率 56bpm' not in html
 

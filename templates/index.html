@@ -133,6 +133,11 @@
                     </li>
                     {% endif %}
                     <li>
+                        <a class="dropdown-item" href="#" onclick="openWeeklyReport()" data-bs-dismiss="dropdown">
+                            📅 每周健康简报
+                        </a>
+                    </li>
+                    <li>
                         <a class="dropdown-item" href="#" onclick="openTutorial()" data-bs-dismiss="dropdown">
                             📖 使用引导
                         </a>
@@ -519,7 +524,11 @@
                             {% endif %}
                         </div>
                         {% else %}
-                        <div class="text-muted small">暂无运动记录</div>
+                        <div class="text-muted small">这一天没有运动记录</div>
+                        {% if stats.recent_exercise %}
+                        <div class="small text-muted mt-2">最近一次：{{ stats.recent_exercise.date[5:] }} {{ stats.recent_exercise.type }}{% if stats.recent_exercise.notes and stats.recent_exercise.notes != stats.recent_exercise.type %} · {{ stats.recent_exercise.notes }}{% endif %}</div>
+                        <button type="button" class="btn btn-link btn-sm p-0 mt-1" data-date="{{ stats.recent_exercise.date }}" onclick="refreshOverview(this.dataset.date)">查看那天</button>
+                        {% endif %}
                         {% endif %}
                         </div>
                     </div>
@@ -635,7 +644,13 @@
                             {% endif %}
                         </div>
                         {% else %}
-                        <div class="text-muted small">暂无身体数据</div>
+                        <div class="text-muted small">{{ stats.garmin_sync_status.empty_message if stats.garmin_sync_status else '今天暂无身体数据' }}</div>
+                        {% if stats.garmin_sync_status and stats.garmin_sync_status.status in ['failed', 'partial'] %}
+                        <button type="button" class="btn btn-link btn-sm p-0 mt-1" onclick="syncGarmin()">立即重试</button>
+                        {% endif %}
+                        {% endif %}
+                        {% if stats.garmin_sync_status and stats.garmin_sync_status.last_sync_label %}
+                        <div class="mt-2" style="font-size:0.7rem;color:#8b8b8b;">{{ stats.garmin_sync_status.last_sync_label }}</div>
                         {% endif %}
                         </div>
                     </div>
@@ -2786,6 +2801,30 @@ window.__BOOT__ = {
 };
 </script>
 <script src="{{ static_url('js/app.js') }}"></script>
+
+<!-- 每周健康简报：无需 AI，所有账号均可查看本人数据 -->
+<div class="modal fade" id="weeklyReportModal" tabindex="-1" aria-labelledby="weeklyReportModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header border-0 pb-0">
+                <div>
+                    <h5 class="modal-title" id="weeklyReportModalLabel">📅 每周健康简报</h5>
+                    <div class="small text-muted mt-1" id="weeklyReportPeriod">最近 7 个自然日</div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body" id="weeklyReportBody">
+                <div class="text-center text-muted py-5">正在整理本周记录…</div>
+            </div>
+            <div class="modal-footer border-0 pt-0 flex-nowrap">
+                <small class="text-muted me-auto">仅整理记录，不作诊断</small>
+                <button type="button" class="btn btn-outline-primary" id="weeklyReportDownload" onclick="downloadWeeklyReport()" disabled>
+                    <i class="bi bi-download me-1"></i>导出 PDF
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <!-- 分析选项模态框 -->
 <div class="modal fade" id="analysisOptionsModal" tabindex="-1" aria-labelledby="analysisOptionsModalLabel" aria-hidden="true">

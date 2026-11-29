@@ -22,6 +22,7 @@ RUN sed -i "s|deb.debian.org|mirrors.tencent.com|g" /etc/apt/sources.list.d/debi
     libc6-dev \
     libpq-dev \
     curl \
+    fonts-wqy-zenhei \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
 # 先复制依赖文件并安装（利用 Docker 缓存层）

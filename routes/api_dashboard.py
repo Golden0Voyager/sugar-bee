@@ -6,7 +6,8 @@ from flask import Blueprint, jsonify, request
 import glucose_slots
 import settings
 from services import build_timeline
-from services.garmin_service import get_metrics_for_date
+from services.garmin_service import get_metrics_for_date, get_metrics_sync_status
+from services.overview_service import get_recent_exercise
 from user_manager import UserManager
 from utils.auth import login_required
 from utils.db import get_db
@@ -478,9 +479,11 @@ def api_day_overview():
             'compliance': compliance,
             'compliance_badge': compliance_badge,
             'exercises': exercises,
+            'recent_exercise': None if exercises else get_recent_exercise(current_user_id, date_str),
             'bps': bps,
             'weights': weights,
             'garmin': get_metrics_for_date(current_user_id, date_str),
+            'garmin_sync_status': get_metrics_sync_status(current_user_id, date_str),
             'med_status': {'plans': med_plans, 'taken_details': taken_logs, 'temp_medications': temp_meds}
         })
     except Exception as e:
