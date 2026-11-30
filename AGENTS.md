@@ -249,6 +249,34 @@ ignore = ["E501", "E402", "E702"]  # E402/E702 for test files
 - 生产备份由服务器侧任务执行，应用内自动备份只影响本地
 - 生产 SQLite 是 WAL 模式，备份/拷贝必须用 Online Backup API（`make_backup`），直拷活库会得到撕裂文件；旧产物 `glucose_auto_*` / `glucose_backup_*` 不可信，详见本机运维手册
 
+## 数据备份分层（数据库层）
+
+> 容器镜像另见下一节。这里只讲 `glucose.db` / `octop.db`。
+
+| 层 | 内容 | 位置 | 频率 | 保留 | 能防什么 |
+|---|---|---|---|---|---|
+| L1 本地快照 | `glucose_snap_*.db`（明文） | `/opt/sugar_bee/app/backups/` | 每日 03:10 | 14 份 | 误删、改坏、当天回退 |
+| L2 GitHub Releases | `.db.gz.enc` 密文 | `Golden0Voyager/sugar-bee` Releases | 每周日 03:20 | ~6 份 | 整机丢失（**周**粒度） |
+| L3 智能体桶 | `.db.gz.enc` 密文 | `cos://<桶>/dbtransfer/sugarbee/` | 每日 03:30 | 90 份 | 整机丢失（**日**粒度） |
+| L4 Octop 冷备 | `octop_*.db.gz.enc` 密文 | `/opt/sugar_bee/octop_cold/` | 每日 03:25 | 14 份 | 凭据误删/升级搞坏（**无异地副本**） |
+
+**L3 是 2026-11-30 补的**：在此之前"整机丢了 + 只想退到昨天"这个组合无解——L1 在同盘、L2 只到周。实测 8.4 MB 快照压到 **1.10 MB**（7.7x），上传 4.8 秒，每天一份一年才 380 MB。
+
+**加密统一用 `/opt/sugar_bee/.backup_pass`**（gzip + AES-256-CBC + pbkdf2）。L2 与 L3 共用同一把密钥：**丢了它三份异地备份一起作废**，必须离线另存。桶里只放密文，桶密钥泄露也解不开健康数据。
+
+**L4 的短板是有意为之**：`octop.db` 含微信 bot token、飞书 app_secret、`users.password_hash`、TOTP/WebAuthn 凭据，2026-11-12 明确决定不上任何公网位置。所以它只能防误删，防不了盘坏与整机丢失——**这是已知且被接受的缺口**，不要误以为它是异地备份。
+
+**脚本与 cron**（全在服务器 `/opt/sugar_bee/`）：
+
+```
+10 3 * * *     backup_host.sh          → L1
+20 3 * * 0     backup_to_github.sh     → L2
+25 3 * * *     backup_octop_cold.sh    → L4
+30 3 * * *     backup_to_cos.sh        → L3
+```
+
+四个任务刻意错开 5 分钟，避免同时抢 IO。`backup_to_cos.sh` 上传后会**回读解密并比对 `records` 行数**——只报"上传成功"不算数，行数对得上才算。
+
 ## 镜像版本与回滚（容器层）
 
 > 数据库有 `backup_host.sh` / `backup_to_github.sh` 两层备份，**镜像层直到 2026-11-30 才补上异地副本**。
