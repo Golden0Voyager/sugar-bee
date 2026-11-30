@@ -248,3 +248,32 @@ ignore = ["E501", "E402", "E702"]  # E402/E702 for test files
 - `date_sql('timestamp')` 返回列表达式而非占位符（SQLite: `DATE(timestamp)`，PG: `timestamp::date`）
 - 生产备份由服务器侧任务执行，应用内自动备份只影响本地
 - 生产 SQLite 是 WAL 模式，备份/拷贝必须用 Online Backup API（`make_backup`），直拷活库会得到撕裂文件；旧产物 `glucose_auto_*` / `glucose_backup_*` 不可信，详见本机运维手册
+
+## 镜像版本与回滚（容器层）
+
+> 数据库有 `backup_host.sh` / `backup_to_github.sh` 两层备份，**镜像层直到 2026-11-30 才补上异地副本**。
+> 本节只讲镜像；数据库恢复见 `docs/RUNBOOK.md` §5。
+
+### 本地回滚（已有，零成本）
+
+`deploy_sugar_bee.sh` 每次部署前会 `docker tag` 出一份 `sugar-bee:prev-<时间戳>`，部署失败自动回滚，
+成功后脚本会把手动回滚命令打印出来。**但旧 `prev-*` tag 从不清理**——每个是独立 1.76 GB 层，
+40 G 系统盘在 10 次部署后就会被吃光。清理时机：确认新版稳定后，保留最近 3 个即可。
+
+### 云端归档（异地副本）
+
+工具：`~/Code/quant_data/bin/归档镜像到云端.command`（菜单式：归档 / 查进度 / 清理旧份）
+
+| 项 | 数值 |
+|---|---|
+| 压缩 | `docker save \| zstd -3` → 1.76 GB 压到 **421 MB**（4.3x） |
+| 上传 | 约 **24 分钟**（限速 300 KB/s，避免占满带宽拖慢服务） |
+| 恢复 | 约 **35 秒**（下行不限速） |
+| 保留 | 最近 12 个（配额 18 GB，实际每份 421 MB，可用 43 个） |
+
+**为什么必须从服务器上传、不能从 Mac 传**：镜像是在服务器构建的；Mac 上重建需 `--platform linux/amd64`
+走 QEMU 模拟，`pip install` 会慢 3-5 倍，且系统库版本可能与生产不一致——产出不一定是能跑的那个。
+
+**服务器零密钥**：上传使用 Mac 端生成的**预签名 PUT 链接**，服务器不落任何 AK/SK。
+
+修复方式见 `docs/RUNBOOK.md`「镜像回滚」一节。
