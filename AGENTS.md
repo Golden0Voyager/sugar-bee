@@ -39,7 +39,7 @@ uv run python -m pytest tests/test_settings.py -v
 
 ## 部署
 
-Cloud Run/Makefile 流程已于 2026-10-28 弃用（生产迁至腾讯云轻量服务器）；发版只走 `scripts/ops/deploy_app.sh`，不要手打 rsync。详见 `docs/RUNBOOK.md`。
+发版只走 `scripts/ops/deploy_app.sh`，不要手打 rsync；服务器地址与运维细节记录在本机运维手册（不进 Git）。
 
 ## Environment Constraints (Enforced)
 
@@ -104,7 +104,7 @@ Core `records` table stores all health data types (glucose/bp/exercise/diet/weig
 ### Background Threads
 
 - AI prediction (`predict_morning_fpg`, `predict_post_exercise_glucose`) runs in daemon threads
-- 备份由服务器 cron 快照执行；应用内**不再**启动自动备份线程（见「数据备份分层」）
+- 备份由服务器侧任务执行；应用内**不再**启动自动备份线程
 - Garmin auto-sync every 2h (configurable via `GARMIN_SYNC_INTERVAL`)
 - Uses separate `sqlite3.connect()` connections (not Flask `g`)
 
@@ -251,120 +251,4 @@ ignore = ["E501", "E402", "E702"]  # E402/E702 for test files
 - `epoch_sql('?')` 在两种模式下都产生占位符（SQLite: `strftime('%s', ?)`，PG: `EXTRACT(EPOCH FROM ?::timestamp)`）
 - `date_sql('timestamp')` 返回列表达式而非占位符（SQLite: `DATE(timestamp)`，PG: `timestamp::date`）
 - 生产备份由服务器侧任务执行，应用内自动备份只影响本地
-- 生产 SQLite 是 WAL 模式，备份/拷贝必须用 Online Backup API（`make_backup`），直拷活库会得到撕裂文件；旧产物 `glucose_auto_*` / `glucose_backup_*` 不可信。原理与五层定位见「数据备份分层（数据库层）」一节
-
-## 数据备份分层（数据库层）
-
-> 容器镜像另见下一节。这里只讲 `glucose.db` / `octop.db`。
-
-### 什么是「快照」，为什么不能直接 cp
-
-**快照 = 数据库在某一瞬间的完整、独立的副本。** 不是增量和差量：单独把 `glucose_snap_20261201.db` 拷到任何地方、用任何 SQLite 工具打开都能直接读，不依赖原库、不依赖 WAL/journal 文件。
-
-实测（2026-12-01）：快照 8,822,784 字节 / 18 张表 / `records` 29,501 行，与实时库 `glucose.db` **逐项一致**。服务器上留 14 份共 133 MB。
-
-**为什么不能用 `cp` / `shutil.copy2` 直接拷活库：**
-
-生产库是 **WAL 模式**且持续被写入。拷贝动作会横穿写入过程、跨越事务边界，得到「前半段旧、后半段新」的自相矛盾文件——**撕裂副本**。它最危险的地方是**看起来完全正常**：文件能打开、表结构完整、`ls` 大小也合理，只有恢复时选中它才发现数据错乱。
-
-这个坑真实发生过，`app.py` 里留着记录：
-
-```
-这里曾经有两个 threading.Timer 定时备份，都已摘除：
-  1) auto_backup：用 shutil.copy2 直拷活库，产出"外观合法但可能撕裂"的副本，
-     混在可信备份目录里 —— 恢复时选中即拿到坏库；
-  2) periodic_gcs_backup：Cloud Run 时代遗产，Lighthouse 上未配 GCS 即静默跳过。
-不要在这里加回任何自动备份定时器 —— 两个备份源 = 恢复时的判断题。
-```
-
-**唯一允许的做法是 SQLite Online Backup API**（`sqlite3 .backup` / `make_backup()`）。它在**事务边界上取一致视图**，只认那一个时刻的已提交状态：要么全有、要么全无，不掺半截事务。
-
-> 推论：`backups/` 根目录下历史遗留的 `glucose_auto_*.db` / `glucose_before_*.db` 是旧实现产物，**不可信**，恢复时不要选它们。可信的只有 `glucose_snap_*.db`（宿主机 cron 产出）和 `from_lighthouse/` 下的副本（服务器侧快照拉回）。
-
-### 五层定位（按「离你多远」排序）
-
-| 层 | 内容 | 位置 | 频率 | 保留 | 能防什么 | 恢复耗时 |
-|---|---|---|---|---|---|---|
-| **L1** 本地快照 | `glucose_snap_*.db`（明文） | 服务器 `/opt/sugar_bee/app/backups/` | 每日 03:10 | 14 份 | 误删、改坏、退到当天 | 秒级 |
-| **L2** 本机副本 | `glucose_YYYYMMDD.db`（明文） | Mac `~/Code/sugar_bee/backups/from_lighthouse/` | 每日 09:30 | 最近 7 份 + 60 天内周日归档 | **服务器整机故障** | 分钟级 |
-| **L3** 智能体桶 | `.db.gz.enc` 密文 | `cos://<桶>/dbtransfer/sugarbee/` | 每日 03:30 | 90 份 | 整机丢失（**日**粒度）+ 异地 | 分钟级 |
-| **L4** GitHub Releases | `.db.gz.enc` 密文 | `Golden0Voyager/sugar-bee` Releases | 每周日 03:20 | 12 份（约 3 个月） | 云服务欠费/下线 | 分钟级 |
-| **L5** Octop 冷备 | `octop_*.db.gz.enc` 密文 | 服务器 `/opt/sugar_bee/octop_cold/` | 每日 03:25 | 14 份 | 凭据误删/升级搞坏（**无异地副本**） | 秒级 |
-
-> 编号 2026-12-01 重排：新增 L2 本机副本层（`com.sugarbee.dbsync`，此前文档漏记），原 L2 GitHub → L4、原 L4 Octop → L5。
-
-**L1 挡不住盘坏**——它和实时库在同一块盘上。这是为什么上面还有四层：**同机 → 异机 → 异地云 → 第三方托管**，覆盖的故障域逐级放大。健康数据不可重建，所以它是唯一做到四道防线的数据。
-
-**L3 是 2026-11-30 补的**：在此之前"整机丢了 + 只想退到昨天"这个组合无解——L1 在同盘、L2 只到周。实测 8.4 MB 快照压到 **1.10 MB**（7.7x），上传 4.8 秒，每天一份一年才 380 MB。
-
-**加密统一用 `/opt/sugar_bee/.backup_pass`**（gzip + AES-256-CBC + pbkdf2）。L3 与 L4 共用同一把密钥：**丢了它三份异地备份一起作废**，必须离线另存。桶里只放密文，桶密钥泄露也解不开健康数据。
-
-**L5 的短板是有意为之**：`octop.db` 含微信 bot token、飞书 app_secret、`users.password_hash`、TOTP/WebAuthn 凭据，2026-11-12 明确决定不上任何公网位置。所以它只能防误删，防不了盘坏与整机丢失——**这是已知且被接受的缺口**，不要误以为它是异地备份。
-
-**已知副作用：当天快照可能被覆盖。** `routes/api_admin.py` 的「下载备份」会调 `make_backup()` 在**原地重拍一份同名快照**，覆盖当天 03:10 那份。所以 `glucose_snap_YYYYMMDD.db` 的 mtime 是「最后一次被重拍的时间」，不是生成时间（实测 2026-12-01：日志记 03:10 生成 29,498 行，文件 mtime 11:28、29,501 行）。数据本身不损坏，但**当天 03:10 那个时间点会丢失**。判断某份快照的真实生成时间要看 `backups/` 与 `/var/log/sugar_bee_backup.log`，不要只看 mtime。
-
-**脚本与 cron**（全在服务器 `/opt/sugar_bee/`）：
-
-```
-10 3 * * *     backup_host.sh          → L1
-20 3 * * 0     backup_to_github.sh     → L4
-25 3 * * *     backup_octop_cold.sh    → L5
-30 3 * * *     backup_to_cos.sh        → L3
-```
-
-Mac 侧 `com.sugarbee.dbsync`（每日 09:30）→ L2，走 `scripts/sync_db_from_lighthouse.sh`。
-
-### dev 库与快照的关系（本地测试该用哪个库）
-
-**本地 `uv run python app.py` 默认读仓库根目录 `glucose.db`**（`core/config.py` 的 `get_db_name()`，`SUGAR_BEE_DB_PATH` 可覆盖）。**它不是自动同步的**——2026-12-01 实测它停在 2026-11-28，比服务器落后 3 天且**少 `garmin_sync_states` 表**；启动时 `utils/db.py` 会 `CREATE TABLE IF NOT EXISTS` 静默补一张空表，导致「本地测的 Garmin 行为 ≠ 线上」。
-
-**全库对比结论（2026-12-01，本地 glucose.db vs 当日快照）**：`records` 本地是快照的**严格子集**（本地独有 0 行）；分叉日 **2026-10-30**（服务器当天批量导入 7,160 行 CGM 历史）；本地独有内容只有 8 条 2026-03-09 测试对话 + 5 条本地测试 Garmin 指标——**没有值得保进生产的本地数据**。
-
-**因此没有也不需要「合并」逻辑**（全仓无 ATTACH/merge 实现）。正确做法是**基底替换**——`scripts/dev/use_latest_snapshot.sh`：
-
-```bash
-./scripts/dev/use_latest_snapshot.sh              # 生成 dev_snapshot.db，打印启动命令
-./scripts/dev/use_latest_snapshot.sh --in-place   # 同时把 glucose.db 替换掉（旧库存档 backups/dev_glucose_*.db，留 5 份）
-
-# 启动（推荐，不动默认库）：
-SUGAR_BEE_DB_PATH=~/Code/sugar_bee/dev_snapshot.db PORT=5002 uv run python app.py
-```
-
-脚本会先做 `integrity_check` + 行数下界断言（坏快照不落地），且**复制而非直接指向备份**——应用启动的建表写操作会污染 `from_lighthouse/` 里的备份本体，这是设计成 `cp` 的原因。
-
-> 已知代价：dev 库带真实 Garmin 绑定时，`app.py` 启动会同步跑 `auto_garmin_sync()`（连 Garmin API，默认超时 30s），**端口监听要等约 35 秒**——不是卡死，是「dev 像 prod」的代价（2026-12-01 实测）。
-
-五个任务刻意错开时间，避免同时抢 IO。`backup_to_cos.sh` 上传后会**回读解密并比对 `records` 行数**——只报"上传成功"不算数，行数对得上才算。
-
-## 镜像版本与回滚（容器层）
-
-> 数据库已有五层备份（见上一节），**镜像层直到 2026-11-30 才补上异地副本**。
-> 本节只讲镜像；数据库恢复见 `docs/RUNBOOK.md` §5。
-
-### 本地回滚（已有，零成本）
-
-`deploy_sugar_bee.sh` 每次部署前会 `docker tag` 出一份 `sugar-bee:prev-<时间戳>`，部署失败自动回滚，
-成功后脚本会把手动回滚命令打印出来。**但旧 `prev-*` tag 从不清理**——每个是独立 1.76 GB 层，
-40 G 系统盘在 10 次部署后就会被吃光。清理时机：确认新版稳定后，保留最近 3 个即可。
-
-### 云端归档（异地副本）
-
-工具：`~/Code/quant_data/bin/归档镜像到云端.command`
-
-- 双击 → 交互菜单（归档 / 查进度 / 清理旧份）
-- `--auto` → 定时模式，由 launchd `com.smartmoney.img-archive` 每月 1 号 11:40 调用（接在 quant 的 `cloud-backup` 11:00 之后，避开带宽争抢）
-- **镜像去重**：同一镜像 ID（sha256 前 8 位）已归档过就跳过，否则每月定时会攒出一堆内容完全相同的 421 MB 对象
-
-| 项 | 数值 |
-|---|---|
-| 压缩 | `docker save \| zstd -3` → 1.76 GB 压到 **421 MB**（4.3x） |
-| 上传 | 约 **24 分钟**（限速 300 KB/s，避免占满带宽拖慢服务） |
-| 恢复 | 约 **35 秒**（下行不限速） |
-| 保留 | 最近 12 个（配额 12 GB，实际每份 421 MB，可用约 28 个） |
-
-**为什么必须从服务器上传、不能从 Mac 传**：镜像是在服务器构建的；Mac 上重建需 `--platform linux/amd64`
-走 QEMU 模拟，`pip install` 会慢 3-5 倍，且系统库版本可能与生产不一致——产出不一定是能跑的那个。
-
-**服务器零密钥**：上传使用 Mac 端生成的**预签名 PUT 链接**，服务器不落任何 AK/SK。
-
-修复方式见 `docs/RUNBOOK.md`「镜像回滚」一节。
+- 生产 SQLite 是 WAL 模式，备份/拷贝必须用 Online Backup API（`make_backup`），直拷活库会得到撕裂文件；旧产物 `glucose_auto_*` / `glucose_backup_*` 不可信
