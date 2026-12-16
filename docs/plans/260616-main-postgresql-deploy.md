@@ -306,7 +306,7 @@ gcloud run deploy sugar-bee \
 
 # 2. 设置环境变量并执行同步
 export SUGAR_BEE_DATABASE_URL="postgresql://sugar_bee_user:PASSWORD@localhost:5433/sugar_bee"
-export SUGAR_BEE_DB_PATH="/Users/user/Code/sugar_bee/glucose.db"
+export SUGAR_BEE_DB_PATH="$HOME/Code/sugar_bee/glucose.db"
 
 uv run python scripts/sync_pg_to_sqlite.py
 ```
