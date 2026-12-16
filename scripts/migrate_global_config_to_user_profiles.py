@@ -10,7 +10,7 @@
 如需迁移到其它用户,使用 --user-id 参数覆盖。
 
 执行:
-  cd /Users/user/Code/sugar_bee
+  cd ~/Code/sugar_bee
   uv run python scripts/migrate_global_config_to_user_profiles.py
 执行后(成功或文件不存在均会):user_config.json -> user_config.json.legacy.<timestamp>
 """
