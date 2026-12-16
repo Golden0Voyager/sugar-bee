@@ -1,4 +1,4 @@
-> 来源：`/Users/user/.claude/plans/sharded-doodling-pnueli.md`  
+> 来源：`~/.claude/plans/sharded-doodling-pnueli.md`  
 > 同步日期：2026-06-16  
 > 说明：本文件为 Claude Code Plan Mode 生成的原始计划，同步到项目 docs/ 方便团队查阅。
 
