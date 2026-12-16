@@ -20,7 +20,7 @@ set -uo pipefail
 
 ROOT=/opt/sugar_bee
 BK="$ROOT/app/backups"
-REPO="Golden0Voyager/sugar-bee"
+REPO="${SB_GITHUB_REPO:-Golden0Voyager/sugar-bee-backup}"
 TOKEN_FILE="$ROOT/.github_token"
 PASS_FILE="$ROOT/.backup_pass"
 KEEP=12              # 保留最近 12 个（约 3 个月）
