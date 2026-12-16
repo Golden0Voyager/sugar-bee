@@ -1,6 +1,7 @@
 # AGENTS.md — Sugar Bee (蜜蜂健康)
 
-> 本文档是面向通用 Agent 的快速参考。项目级约束、提交规范与 Claude Code 专用指南见 [`CLAUDE.md`](CLAUDE.md)。
+> 家庭场景慢病管理与健康数据记录 Web 应用（Flask + SQLite + 单页 Jinja 前端）。
+> 本文档是**唯一规范源**；Claude Code 入口见 [`CLAUDE.md`](CLAUDE.md)（仅指针）。
 
 ## 与用户沟通的方式（Agent 请遵守）
 
@@ -10,6 +11,12 @@
 - **少用术语**。必须用时，先用一句大白话说明它是什么，再带上原词（例如「索引（index，相当于书的目录）」）。
 - **由浅入深**：先给结论和类比，再讲细节；不要一上来就罗列实现细节或大量文件路径。
 - 结尾说明「改了什么、我验证了什么、你还需要做什么」，不要假设用户能读懂 diff。
+
+## 🔁 跨 Harness 接力（强制）
+
+- 开工先读 `HANDOFF.md` / `TASKS.md`（若存在）；缺失则按需创建，至少包含当前 commit、任务、卡点、已证伪路径、下一棒。
+- 收工覆盖 `HANDOFF.md`（≤900 行），更新 `TASKS.md`；详细证据写 `docs/YYYY-MM-DD-*.md`。
+- 不把任务进度写进本文件。
 
 ## Quick Reference
 
@@ -30,28 +37,25 @@ uv run python -m pytest tests/ --cov --cov-report=term-missing
 uv run python -m pytest tests/test_settings.py -v
 ```
 
-## Makefile（Cloud Run 部署，已弃用仅存档）
+## 部署
 
-> **2026-10-28 起生产环境迁移至腾讯云轻量应用服务器**（一年期，当日购入），不再使用 Google Cloud Run。以下 make 目标为历史 Cloud Run 流程，保留存档，新部署方式待补充。
-
-```bash
-make help           # 显示所有命令
-make lint           # ruff 检查
-make test           # 运行测试
-make build          # 构建推送 + 自动更新 cloud-run.yaml digest
-make deploy         # gcloud run services replace
-make deploy-quick   # make deploy-quick DIGEST=sha256:xxx（跳过 YAML 更新）
-make logs           # 查看 Cloud Run 实时日志
-make clean-images   # 列出 Artifact Registry 历史镜像
-```
-
-**注意**：`make build` 自动获取新镜像 digest 并写入 `deploy/cloud-run.yaml`，使用 digest 而非 `:latest` 确保部署可重复。
+Cloud Run/Makefile 流程已于 2026-10-28 弃用（生产迁至腾讯云轻量服务器）；发版只走 `scripts/ops/deploy_app.sh`，不要手打 rsync。详见 `docs/RUNBOOK.md`。
 
 ## Environment Constraints (Enforced)
 
 - **Package manager**: `uv pip install <pkg>` — NEVER use `pip` or `python -m pip`
 - **Run scripts**: `uv run python <script>.py` — NEVER bare `python`
 - Python 3.12+ required
+
+## Git Workflow 与提交规范
+
+- **中文界面**：所有用户可见文本使用中文。
+- **一文件一 commit**：禁止 `git add .`；commit message 中英双语，英文在前、中文在后。
+- **分支**：功能/修复走 `feat/*`、`fix/*`、`refactor/*`、`docs/*`、`chore/*`；禁止直接在 `main` 开发；建议用 `/git-feature start` / `/git-feature done`。
+- **改动边界**：大规模修改先 Plan Mode；禁止顺手重构无关文件；禁止与 `quant_lab` 等其他项目共享非通用代码。
+- **敏感文件**：严禁读取、输出或修改 `.env`、`secrets.json`、`cookies.json`；不得提交密钥、`user_config.json`、数据库或备份文件。
+- **改前检查**：修改 `glucose_parser.py` 前先校验 `user_config.json` Schema；改数据库前先提示用户备份。
+- **数据写入**：Agent 直接写数据见 [`mcp_adapter/README.md`](mcp_adapter/README.md)；更多项目文档见 [`docs/260616-README.md`](docs/260616-README.md)。
 
 ## Architecture
 
@@ -89,8 +93,8 @@ Monolithic Flask app (`app.py`) with Blueprint modules for routing. Single-page 
 
 ### Database
 
-- **本地 (SQLite)**: `glucose.db`（默认，可 `SUGAR_BEE_DB_PATH` 覆盖）
-- **生产 (Cloud Run)**: PostgreSQL 17 via Cloud SQL（`SUGAR_BEE_DATABASE_URL` 环境变量触发切换）
+- **本地 / 生产 (SQLite)**: `glucose.db`（默认，可 `SUGAR_BEE_DB_PATH` 覆盖；生产为 WAL 模式）
+- **PostgreSQL 逃生舱**: 仅当设置 `SUGAR_BEE_DATABASE_URL` 时启用；不是现役生产环境
 
 `DB_TYPE` 由 `core/config.py` 自动判断：有 `SUGAR_BEE_DATABASE_URL` 则为 `postgres`，否则 `sqlite`。
 `utils/sql_dialect.py` 提供统一 SQL 片段（`date_sql`、`epoch_sql` 等），业务代码无需写 `if DB_TYPE`。
@@ -100,7 +104,7 @@ Core `records` table stores all health data types (glucose/bp/exercise/diet/weig
 ### Background Threads
 
 - AI prediction (`predict_morning_fpg`, `predict_post_exercise_glucose`) runs in daemon threads
-- Auto-backup every 24h to `backups/` (30-day retention)
+- 备份由服务器 cron 快照执行；应用内**不再**启动自动备份线程（见「数据备份分层」）
 - Garmin auto-sync every 2h (configurable via `GARMIN_SYNC_INTERVAL`)
 - Uses separate `sqlite3.connect()` connections (not Flask `g`)
 
@@ -180,7 +184,7 @@ ignore = ["E501", "E402", "E702"]  # E402/E702 for test files
 ```yaml
 # .github/workflows/ci.yml
 - pip install -r requirements.txt
-- pytest -v          # 1030 tests
+- pytest -v          # 数量以当前套件为准
 - py_compile check   # syntax validation
 - docker build -t sugar-bee:ci .
 ```
